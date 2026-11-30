@@ -3,13 +3,22 @@ import type {TemplateOptions, TemplatePage} from './types';
 import {getPageDimensions} from './pages';
 import {line, point, rect, text, roundedRect} from './primitives';
 
+export const PAGE_MARGIN_MM = 10;
+export const SLOT_CLEARANCE_MM = 2;
+export const CALIBRATION_SQUARE_ID = 'scale-check-square-50mm';
+export const CALIBRATION_SQUARE_SIZE_MM = 50;
+export const PHONE_FIT_OUTLINE_ID = 'phone-fit-outline';
+
+const GLUE_TAB_WIDTH_MM = 8;
+const GLUE_TAB_HEIGHT_MM = 52;
+
 export const createTemplatePage = (
   phone: PhoneGeometry,
   options: TemplateOptions,
 ): TemplatePage => {
   const {widthMm, heightMm} = getPageDimensions(options.pageSize);
-  const marginMm = 10;
-  const clearanceMm = 2;
+  const marginMm = PAGE_MARGIN_MM;
+  const clearanceMm = SLOT_CLEARANCE_MM;
   const slotWidthMm = phone.bodyWidthMm + clearanceMm;
   const slotHeightMm = phone.bodyHeightMm + clearanceMm;
   const centerX = widthMm / 2;
@@ -21,10 +30,16 @@ export const createTemplatePage = (
   );
   const visorHeightMm = Math.min(heightMm - marginMm * 2, slotHeightMm + 92);
   const visorOriginX = centerX - visorWidthMm / 2;
-  const visorOriginY = 10;
+  const visorOriginY = marginMm;
   const eyeWindowWidthMm = Math.min(42, visorWidthMm - 60);
   const eyeWindowHeightMm = 26;
   const eyeWindowOriginY = slotOriginY + slotHeightMm + 6;
+  // Keep the upper fold above the holder and the lower fold below the eye opening.
+  const topFoldY = slotOriginY;
+  const bottomFoldY = Math.max(
+    visorOriginY + visorHeightMm - 18,
+    eyeWindowOriginY + eyeWindowHeightMm + clearanceMm,
+  );
 
   return {
     id: 'page-1',
@@ -55,7 +70,7 @@ export const createTemplatePage = (
         'cut',
       ),
       rect(
-        'phone-fit-outline',
+        PHONE_FIT_OUTLINE_ID,
         point(slotOriginX, slotOriginY),
         slotWidthMm,
         slotHeightMm,
@@ -91,28 +106,28 @@ export const createTemplatePage = (
       ),
       rect(
         'left-glue-tab',
-        point(visorOriginX - 8, visorOriginY + 18),
-        8,
-        52,
+        point(visorOriginX - GLUE_TAB_WIDTH_MM, visorOriginY + 18),
+        GLUE_TAB_WIDTH_MM,
+        GLUE_TAB_HEIGHT_MM,
         'glue',
       ),
       rect(
         'right-glue-tab',
         point(visorOriginX + visorWidthMm, visorOriginY + 18),
-        8,
-        52,
+        GLUE_TAB_WIDTH_MM,
+        GLUE_TAB_HEIGHT_MM,
         'glue',
       ),
       line(
         'top-fold-line',
-        point(visorOriginX, visorOriginY + 18),
-        point(visorOriginX + visorWidthMm, visorOriginY + 18),
+        point(visorOriginX, topFoldY),
+        point(visorOriginX + visorWidthMm, topFoldY),
         'fold',
       ),
       line(
         'bottom-fold-line',
-        point(visorOriginX, visorOriginY + visorHeightMm - 18),
-        point(visorOriginX + visorWidthMm, visorOriginY + visorHeightMm - 18),
+        point(visorOriginX, bottomFoldY),
+        point(visorOriginX + visorWidthMm, bottomFoldY),
         'fold',
       ),
       line(
@@ -122,10 +137,10 @@ export const createTemplatePage = (
         'guide',
       ),
       rect(
-        'scale-check-square-50mm',
+        CALIBRATION_SQUARE_ID,
         point(marginMm, heightMm - 68),
-        50,
-        50,
+        CALIBRATION_SQUARE_SIZE_MM,
+        CALIBRATION_SQUARE_SIZE_MM,
         'calibration',
       ),
       line(

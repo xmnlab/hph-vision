@@ -171,14 +171,14 @@ exports[`generateTemplateDocument creates a valid template document for large ph
         {
           "from": {
             "xMm": 40,
-            "yMm": 28,
+            "yMm": 14,
           },
           "id": "top-fold-line",
           "kind": "line",
           "role": "fold",
           "to": {
             "xMm": 170,
-            "yMm": 28,
+            "yMm": 14,
           },
         },
         {
@@ -424,14 +424,14 @@ exports[`generateTemplateDocument creates a valid template document for large ph
         {
           "from": {
             "xMm": 42.95,
-            "yMm": 28,
+            "yMm": 14,
           },
           "id": "top-fold-line",
           "kind": "line",
           "role": "fold",
           "to": {
             "xMm": 172.95,
-            "yMm": 28,
+            "yMm": 14,
           },
         },
         {
@@ -677,14 +677,14 @@ exports[`generateTemplateDocument creates a valid template document for medium p
         {
           "from": {
             "xMm": 40,
-            "yMm": 28,
+            "yMm": 14,
           },
           "id": "top-fold-line",
           "kind": "line",
           "role": "fold",
           "to": {
             "xMm": 170,
-            "yMm": 28,
+            "yMm": 14,
           },
         },
         {
@@ -930,14 +930,14 @@ exports[`generateTemplateDocument creates a valid template document for small ph
         {
           "from": {
             "xMm": 40,
-            "yMm": 28,
+            "yMm": 14,
           },
           "id": "top-fold-line",
           "kind": "line",
           "role": "fold",
           "to": {
             "xMm": 170,
-            "yMm": 28,
+            "yMm": 14,
           },
         },
         {

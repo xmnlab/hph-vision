@@ -6,13 +6,26 @@ import {
   valid,
   type ValidationResult,
 } from '../validation';
-import {createTemplatePage} from './layout';
+import {
+  CALIBRATION_SQUARE_ID,
+  CALIBRATION_SQUARE_SIZE_MM,
+  createTemplatePage,
+} from './layout';
 import type {
   AssemblyInstruction,
   TemplateDocument,
   TemplateOptions,
 } from './types';
-import {validatePhoneGeometry, validateTemplateOptions} from './validation';
+import {
+  validatePhoneGeometry,
+  validateTemplateOptions,
+  validatePageFit,
+  validateCalibrationSquare,
+  validateTemplateFittings,
+  validateAssemblyInstructions,
+  validateMinimumMargins,
+  validateLineIntersections,
+} from './validation';
 
 export const TEMPLATE_VERSION = 'template-v0.1';
 
@@ -63,82 +76,65 @@ export const generateTemplateDocument = (
   phone: PhoneGeometry,
   options: TemplateOptions,
 ): ValidationResult<TemplateDocument> => {
-  const phoneValidation = validatePhoneGeometry(phone);
   const optionValidation = validateTemplateOptions(options);
-  const combined = combineValidationResults(phoneValidation, optionValidation);
-
-  if (!combined.ok) {
-    return invalid(combined.errors, combined.warnings);
+  const inputValidation = combineValidationResults(
+    validatePhoneGeometry(phone),
+    optionValidation,
+    optionValidation.ok
+      ? validatePageFit(phone, optionValidation.value)
+      : valid(undefined),
+  );
+  if (!inputValidation.ok) {
+    return invalid(inputValidation.errors, inputValidation.warnings);
   }
 
   const page = createTemplatePage(phone, options);
-  let outOfBounds = false;
-  for (const element of page.elements) {
-    let maxY = 0;
-    let minY = 0;
-    let maxX = 0;
-    let minX = 0;
-
-    if (element.kind === 'rect' || element.kind === 'rounded-rect') {
-      minY = element.origin.yMm;
-      maxY = element.origin.yMm + element.heightMm;
-      minX = element.origin.xMm;
-      maxX = element.origin.xMm + element.widthMm;
-    } else if (element.kind === 'line') {
-      minY = Math.min(element.from.yMm, element.to.yMm);
-      maxY = Math.max(element.from.yMm, element.to.yMm);
-      minX = Math.min(element.from.xMm, element.to.xMm);
-      maxX = Math.max(element.from.xMm, element.to.xMm);
-    } else if (element.kind === 'text') {
-      minY = element.origin.yMm - element.sizeMm;
-      maxY = element.origin.yMm + element.sizeMm;
-      minX = element.origin.xMm;
-      maxX = element.origin.xMm + 150;
-    } else if (element.kind === 'general') {
-      minY = Math.min(...element.points.map(p => p.yMm));
-      maxY = Math.max(...element.points.map(p => p.yMm));
-      minX = Math.min(...element.points.map(p => p.xMm));
-      maxX = Math.max(...element.points.map(p => p.xMm));
-    }
-
-    if (maxY > page.heightMm || minY < 0 || maxX > page.widthMm || minX < 0) {
-      outOfBounds = true;
-      break;
-    }
-  }
-
-  if (outOfBounds) {
-    return invalid(
-      [
-        validationIssue(
-          'out_of_bounds',
-          'Phone dimensions require a larger page size.',
-          'pageSize',
-        ),
-      ],
-      combined.warnings,
+  const instructions = createInstructions(options.includeAssemblyInstructions);
+  const calibrationSquare = validateCalibrationSquare(page);
+  const lineErrors = [];
+  if (!page.elements.some(element => element.role === 'cut')) {
+    lineErrors.push(
+      validationIssue('missing_cut_lines', 'Template has no cut lines.'),
     );
   }
-
-  const calibrationElement = page.elements.find(
-    element => element.id === 'scale-check-square-50mm',
+  if (
+    !page.elements.some(
+      element => element.kind === 'line' && element.role === 'fold',
+    )
+  ) {
+    lineErrors.push(
+      validationIssue('missing_fold_lines', 'Template has no fold lines.'),
+    );
+  }
+  const validation = combineValidationResults(
+    inputValidation,
+    validateMinimumMargins(page),
+    calibrationSquare,
+    validateTemplateFittings(page, phone),
+    validateLineIntersections(page),
+    validateAssemblyInstructions(
+      instructions,
+      options.includeAssemblyInstructions,
+    ),
+    lineErrors.length > 0 ? invalid(lineErrors) : valid(undefined),
   );
+  if (!validation.ok) {
+    return invalid(validation.errors, validation.warnings);
+  }
 
   return valid(
     {
       pages: [page],
-      calibrationMarks: calibrationElement
-        ? [
-            {
-              id: 'scale-check-square-50mm',
-              kind: 'square',
-              expectedSizeMm: 50,
-              pageId: page.id,
-              elementId: calibrationElement.id,
-            },
-          ]
-        : [],
-      instructions: createInstructions(options.includeAssemblyInstructions),
+      calibrationMarks: [
+        {
+          id: CALIBRATION_SQUARE_ID,
+          kind: 'square',
+          expectedSizeMm: CALIBRATION_SQUARE_SIZE_MM,
+          pageId: page.id,
+          elementId: CALIBRATION_SQUARE_ID,
+        },
+      ],
+      instructions,
       metadata: {
         templateVersion: TEMPLATE_VERSION,
         generatedForModel: phone.modelName,
@@ -150,6 +146,6 @@ export const generateTemplateDocument = (
         eyeToScreenDistanceMm: options.eyeToScreenDistanceMm,
       },
     },
-    combined.warnings,
+    validation.warnings,
   );
 };
