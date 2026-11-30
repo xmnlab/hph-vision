@@ -8,7 +8,7 @@
     "build": "tsc -b tsconfig.json",
     "lint": "eslint src --ext .ts,.tsx",
     "typecheck": "tsc --noEmit",
-    "test": "jest --passWithNoTests"
+    "test": "jest"
   },
   "devDependencies": {
     "jest": "29.7.0"

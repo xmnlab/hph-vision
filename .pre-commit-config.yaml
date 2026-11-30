@@ -19,6 +19,7 @@ repos:
     rev: 'v3.0.2'
     hooks:
       - id: prettier
+        language_version: system
         files: ^(packages/(mobile|mobile-lib)/|.*\.(json|md|ya?ml)$)
 
   - repo: local
