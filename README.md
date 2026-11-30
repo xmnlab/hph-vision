@@ -2,6 +2,10 @@
 
 HPH Vision is organized as a TypeScript monorepo using **pnpm workspaces** and **Turborepo**. The repository contains a React Native mobile application, a shared React Native library, TypeScript core/mobile packages, a FastAPI service, and a shared Python backend library.
 
+The first product milestone is an assisted, offline distance visual acuity
+pilot on Android. See the [mobile vision screening MVP](docs/plans/vision-screening-mvp.md)
+for the repository review, evidence and implementation sequence.
+
 ## Repository Structure
 
 ```text

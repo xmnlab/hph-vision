@@ -1,5 +1,9 @@
 # hphvision — Technical Proposal
 
+> The [mobile vision screening MVP](vision-screening-mvp.md) defines the first
+> implementation cycle. This proposal describes the longer-term product,
+> including the cardboard visor and refraction research.
+
 ## Smartphone-Based Vision Screening and Prescription Estimation Platform
 
 **Project name:** `hphvision`
