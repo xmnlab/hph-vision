@@ -37,7 +37,7 @@ const passTriage = () => {
     act(() => no?.props.onPress());
   }
   press('Continue to exam setup');
-  press('Confirm distance and bar, then start');
+  press('Confirm distance and scale');
 };
 
 const enterLens = (label: string, text: string) => {
@@ -53,55 +53,76 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe('clinician-led trial lens comparison', () => {
-  it('keeps the two eyes separate, shares recorded data, and clears it on Done', async () => {
+const answerLevel = (correctCount: number) => {
+  for (let i = 0; i < 5; i++) {
+    press(i < correctCount ? 'Correct' : 'Incorrect / can’t read');
+  }
+};
+
+describe('distance letter testing', () => {
+  it('compares baseline and trial lenses per eye and shares only the current exam', async () => {
     const share = jest
       .spyOn(Share, 'share')
       .mockResolvedValue({action: Share.sharedAction});
-
     mount();
     passTriage();
-    press('2 clearer');
-    press('Undo last answer');
-    press('1 clearer');
-    press('Continue to left eye');
-    press('Same');
-    press('Review results');
+    press('Start letter chart');
+    const firstTarget = app.root.findAll(node =>
+      String(node.props.accessibilityLabel).startsWith('Test letter '),
+    )[0];
+    const firstLabel = firstTarget?.props.accessibilityLabel;
+    expect(firstLabel).toBeDefined();
+    press('Correct');
+    const secondTarget = app.root.findAll(node =>
+      String(node.props.accessibilityLabel).startsWith('Test letter '),
+    )[0];
+    expect(secondTarget?.props.accessibilityLabel).not.toBe(firstLabel);
+    for (let i = 0; i < 4; i++) {
+      press('Correct');
+    }
+    answerLevel(1);
+    expect(button('Red–green check')).toBeUndefined();
 
-    enterLens('Right eye Sphere (D)', '-1,25');
-    enterLens('Left eye Cylinder (D)', '-0.50');
-    expect(button('Share result')?.props.disabled).toBe(true);
-    enterLens('Left eye Axis (°)', '181');
-    expect(button('Share result')?.props.disabled).toBe(true);
-    enterLens('Left eye Axis (°)', '90');
+    press('Check a trial lens');
+    enterLens('Sphere (D)', '-1,25');
+    enterLens('Cylinder (D)', '-0.50');
+    expect(button('Start chart with trial lens')?.props.disabled).toBe(true);
+    enterLens('Axis (°)', '90');
+    press('Start chart with trial lens');
+    answerLevel(5);
+    answerLevel(5);
+    answerLevel(3);
+    answerLevel(2);
+
+    press('Red–green check');
+    press('Same');
+    press('Continue to left eye');
+    press('Start letter chart');
+    answerLevel(0);
+    answerLevel(0);
+    answerLevel(0);
+    press('Review results');
 
     await act(async () => {
       button('Share result')?.props.onPress();
     });
-
-    expect(share).toHaveBeenCalledWith({
-      message: [
-        'HPH Vision — Trial lens comparison',
-        'Viewing distance: 2 m. Target height: 15 mm.',
-        '',
-        'Right eye',
-        'Responses: 1 clearer',
-        'Clinician-recorded trial lens: Sphere (D) -1.25',
-        '',
-        'Left eye',
-        'Responses: Same',
-        'Clinician-recorded trial lens: Cylinder (D) -0.5, Axis (°) 90',
-        '',
-        'Trial observations for clinician review.',
-      ].join('\n'),
-    });
+    const message = share.mock.calls[0]?.[0].message;
+    expect(message).toContain(
+      'Right eye\nWithout correction: 0.6 logMAR letter size (5/5 correct).',
+    );
+    expect(message).toContain(
+      'Trial lens — Sphere (D) -1.25, Cylinder (D) -0.5, Axis (°) 90: 0.2 logMAR letter size (3/5 correct).',
+    );
+    expect(message).toContain('Red–green preference: Same.');
+    expect(message).toContain(
+      'Left eye\nWithout correction: Could not read the largest tested size (1.0 logMAR).',
+    );
 
     press('Done');
     passTriage();
     press('Skip right eye');
     press('Skip left eye');
     expect(button('Share result')?.props.disabled).toBe(true);
-    expect(app.root.findAllByType(TextInput)).toHaveLength(0);
   });
 
   it('blocks the exam for a red flag and keeps cardboard in Device Setup', () => {

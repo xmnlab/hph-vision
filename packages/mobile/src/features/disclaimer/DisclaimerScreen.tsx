@@ -13,10 +13,10 @@ export const DisclaimerScreen = () => {
   };
 
   return (
-    <Screen route="disclaimer" subtitle="Clinician-led trial lens comparison">
+    <Screen route="disclaimer" subtitle="Distance vision and trial lens checks">
       <InfoCard
         title="For clinician review"
-        body="Use this prototype with a trial lens set. The app records the patient’s answers and the values you enter. Use a complete eye exam to determine the final prescription."
+        body="Read letters with each eye, then compare readings with a trial lens if available. The observations support clinician review."
       />
       <PrimaryButton label="Start exam" onPress={startExam} />
       <PrimaryButton

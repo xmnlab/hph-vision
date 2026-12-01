@@ -6,366 +6,420 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import {InfoCard} from '../../components/feedback/InfoCard';
 import {PrimaryButton} from '../../components/forms/PrimaryButton';
 import {Screen} from '../../components/layout/Screen';
 import {useHphVisionApp} from '../../state/sessionStore';
 import {colors, radii, spacing, typography} from '../../theme';
+import {DistanceSetup, type Calibration} from './DistanceSetup';
+import {LetterTarget} from './LetterTarget';
 import {
-  CALIBRATION_WIDTH_MM,
-  TARGET_HEIGHT_MM,
-  VIEWING_DISTANCE_M,
-  comparisonResponses,
-  emptyEye,
+  describeReading,
+  letterHeightMm,
+  recordLetter,
+  startChart,
+  type ChartRun,
+} from './chartProtocol';
+import {
+  describeCorrection,
+  emptyLens,
   eyeLabels,
+  focusResponses,
   formatExamResult,
   lensFields,
   validateLens,
   type ExamResult,
   type Eye,
-  type LensField,
+  type FocusResponse,
+  type Lens,
+  type Reading,
 } from './examResult';
 
-const rulerAdjustments = [
-  {label: '−10', amount: -10},
-  {label: '−1', amount: -1},
-  {label: '+1', amount: 1},
-  {label: '+10', amount: 10},
-];
+type Stage =
+  | {kind: 'eye' | 'lens' | 'focus' | 'review'}
+  | {kind: 'chart'; run: ChartRun; correction: Reading['correction']};
 
-const minRulerWidth = 100;
-
-const ComparisonTarget = ({size}: {size: number}) => {
-  const stroke = size / 5;
+const TrialLensForm = ({
+  onStart,
+  onCancel,
+}: {
+  onStart: (lens: Lens) => void;
+  onCancel: () => void;
+}) => {
+  const [lens, setLens] = useState(emptyLens);
+  const error = validateLens(lens);
 
   return (
-    <View style={styles.targetStage}>
-      <View
-        accessibilityLabel="Comparison target"
-        accessible
-        style={{width: size, height: size}}>
-        {[0, 2, 4].map(row => (
-          <View
-            key={row}
-            style={[
-              styles.targetBar,
-              {top: row * stroke, width: size, height: stroke},
-            ]}
-          />
+    <>
+      <Text style={styles.note}>
+        Place the trial correction in the frame and enter its values.
+      </Text>
+      <View style={styles.row}>
+        {lensFields.map(({name, label}) => (
+          <View key={name} style={styles.lensField}>
+            <Text style={styles.note}>{label}</Text>
+            <TextInput
+              accessibilityLabel={label}
+              keyboardType={name === 'axis' ? 'number-pad' : 'numeric'}
+              onChangeText={value =>
+                setLens(previous => ({...previous, [name]: value}))
+              }
+              value={lens[name]}
+              maxLength={8}
+              style={styles.input}
+            />
+          </View>
         ))}
-        <View style={[styles.targetBar, {width: stroke, height: size}]} />
       </View>
-    </View>
+      {error ? <Text style={styles.note}>{error}</Text> : null}
+      <PrimaryButton
+        label="Start chart with trial lens"
+        disabled={Boolean(error)}
+        onPress={() => onStart(lens)}
+      />
+      <PrimaryButton label="Cancel" variant="secondary" onPress={onCancel} />
+    </>
   );
 };
 
+const EyeObservations = ({readings}: {readings: Reading[]}) => (
+  <>
+    {readings.length === 0 ? (
+      <Text style={styles.note}>Not tested.</Text>
+    ) : null}
+    {readings.map((reading, index) => (
+      <View key={index} style={styles.reading}>
+        <Text style={styles.condition}>
+          {describeCorrection(reading.correction)}
+        </Text>
+        <Text style={styles.note}>{describeReading(reading.chart)}</Text>
+        {reading.focus ? (
+          <Text style={styles.note}>Red–green preference: {reading.focus}</Text>
+        ) : null}
+      </View>
+    ))}
+  </>
+);
+
 export const TrialLensExamScreen = () => {
   const {actions} = useHphVisionApp();
-  const {width} = useWindowDimensions();
-  const maxRulerWidth = Math.max(0, Math.floor(width - 2 * spacing.lg));
-  const [rulerWidth, setRulerWidth] = useState(() =>
-    Math.min(maxRulerWidth, 310),
-  );
-  const [stage, setStage] = useState<'setup' | Eye | 'review'>('setup');
-  const [result, setResult] = useState<ExamResult>(() => ({
-    right: emptyEye(),
-    left: emptyEye(),
-  }));
+  const [setup, setSetup] = useState<Calibration>();
+  const [eye, setEye] = useState<Eye>('right');
+  const [stage, setStage] = useState<Stage>({kind: 'eye'});
+  const [result, setResult] = useState<ExamResult>({right: [], left: []});
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState(false);
 
-  const referenceWidth = Math.min(rulerWidth, maxRulerWidth);
-  const [targetSize, setTargetSize] = useState(0);
-  const startComparisons = () => {
-    setTargetSize(
-      PixelRatio.roundToNearestPixel(
-        (referenceWidth * TARGET_HEIGHT_MM) / CALIBRATION_WIDTH_MM,
-      ),
-    );
-    setStage('right');
-  };
+  const readings = result[eye];
+  const lastReading = readings[readings.length - 1];
+  const occlusion = `Cover the ${
+    eye === 'right' ? 'left' : 'right'
+  } eye without pressing on it.`;
+  const goToEye = () => setStage({kind: 'eye'});
+  const endButton = (
+    <PrimaryButton
+      label="End exam"
+      variant="secondary"
+      onPress={actions.resetSession}
+    />
+  );
 
-  if (stage === 'setup') {
+  if (!setup) {
     return (
       <Screen
-        key={stage}
         route="trialLensExam"
-        title="Set up the test"
+        title="Set up the letter chart"
         showBack={false}
-        subtitle="Use a stable phone position, a trial frame, trial lenses, and an eye cover.">
-        <InfoCard
-          title={`Measure ${VIEWING_DISTANCE_M} m`}
-          body="Measure from the patient’s eye position to the screen. Keep the phone at that distance for both eyes."
-        />
-        <Text style={styles.paragraph}>
-          Hold a ruler along the bar and adjust it until the bar is 50 mm wide.
-        </Text>
-        <View style={styles.rulerStage}>
-          <View
-            accessible
-            accessibilityLabel="Calibration bar"
-            style={[styles.rulerBar, {width: referenceWidth}]}
-          />
-        </View>
-        <View style={styles.row}>
-          {rulerAdjustments.map(({label, amount}) => (
-            <PrimaryButton
-              key={label}
-              label={label}
-              variant="secondary"
-              style={styles.adjust}
-              disabled={
-                maxRulerWidth < minRulerWidth ||
-                (amount < 0
-                  ? referenceWidth <= minRulerWidth
-                  : referenceWidth >= maxRulerWidth)
-              }
-              onPress={() =>
-                setRulerWidth(
-                  Math.min(
-                    maxRulerWidth,
-                    Math.max(minRulerWidth, referenceWidth + amount),
-                  ),
-                )
-              }
-            />
-          ))}
-        </View>
-        {maxRulerWidth < minRulerWidth ? (
-          <InfoCard
-            title="Screen too narrow"
-            body="Open the app at full screen width to size the calibration bar."
-            tone="warning"
-          />
-        ) : null}
-        <PrimaryButton
-          label="Confirm distance and bar, then start"
-          disabled={maxRulerWidth < minRulerWidth}
-          onPress={startComparisons}
-        />
-        <PrimaryButton
-          label="End exam"
-          variant="secondary"
-          onPress={actions.resetSession}
-        />
+        footer={endButton}>
+        <DistanceSetup onConfirm={setSetup} />
       </Screen>
     );
   }
 
-  if (stage !== 'review') {
-    const eye = stage;
-    const {responses} = result[eye];
+  const targetSize = (level: number) =>
+    PixelRatio.roundToNearestPixel(
+      letterHeightMm(level) * setup.unitsPerMillimeter,
+    );
+
+  const beginChart = (correction: Reading['correction']) =>
+    setStage({kind: 'chart', run: startChart(setup.levels), correction});
+
+  if (stage.kind === 'chart') {
+    const {run, correction} = stage;
+    const answer = (correct: boolean) => {
+      const next = recordLetter(run, correct);
+      if ('run' in next) {
+        setStage({...stage, run: next.run});
+        return;
+      }
+
+      setResult(previous => ({
+        ...previous,
+        [eye]: [...previous[eye], {correction, chart: next.outcome}],
+      }));
+      goToEye();
+    };
 
     return (
       <Screen
-        key={stage}
+        key={`chart-${eye}`}
         route="trialLensExam"
-        title={eyeLabels[eye]}
+        title={`${eyeLabels[eye]} · Letter chart`}
+        subtitle="Ask the patient to read the letter aloud."
         showBack={false}
-        subtitle={`Cover the ${
-          eye === 'right' ? 'left' : 'right'
-        } eye without pressing on it. Switch between trial lenses 1 and 2 while the patient looks at the same target.`}>
-        <ComparisonTarget size={targetSize} />
-        <Text style={styles.paragraph}>Which lens looks clearer?</Text>
-        <View style={styles.answers}>
-          {comparisonResponses.map(response => (
+        footer={
+          <PrimaryButton
+            label="Cancel chart"
+            variant="secondary"
+            onPress={goToEye}
+          />
+        }>
+        <View style={styles.target}>
+          <LetterTarget
+            letter={run.shown[0]!}
+            size={targetSize(run.levels[run.index]!)}
+            crowded
+          />
+        </View>
+        <View style={styles.row}>
+          <PrimaryButton
+            label="Correct"
+            style={styles.half}
+            onPress={() => answer(true)}
+          />
+          <PrimaryButton
+            label="Incorrect / can’t read"
+            variant="secondary"
+            style={styles.half}
+            onPress={() => answer(false)}
+          />
+        </View>
+      </Screen>
+    );
+  }
+
+  if (stage.kind === 'lens') {
+    return (
+      <Screen
+        key="lens"
+        route="trialLensExam"
+        title={`${eyeLabels[eye]} · Trial lens`}
+        subtitle={occlusion}
+        showBack={false}>
+        <TrialLensForm onStart={beginChart} onCancel={goToEye} />
+      </Screen>
+    );
+  }
+
+  if (stage.kind === 'focus' && lastReading?.chart.best) {
+    const recordFocus = (focus: FocusResponse) => {
+      setResult(previous => ({
+        ...previous,
+        [eye]: [...previous[eye].slice(0, -1), {...lastReading, focus}],
+      }));
+      goToEye();
+    };
+    const size = targetSize(lastReading.chart.best.level + 0.3);
+
+    return (
+      <Screen
+        key="focus"
+        route="trialLensExam"
+        title={`${eyeLabels[eye]} · Red–green check`}
+        showBack={false}>
+        <Text style={styles.note}>
+          Keep the correction from the last chart. Ask which set of black
+          letters looks sharper.
+        </Text>
+        <View style={styles.focusTarget}>
+          {['#ff0000', '#009400'].map(backgroundColor => (
+            <View
+              key={backgroundColor}
+              style={[styles.focusHalf, {backgroundColor}]}>
+              <LetterTarget letter="H" size={size} />
+              <LetterTarget letter="O" size={size} />
+            </View>
+          ))}
+        </View>
+        <View style={styles.choices}>
+          {focusResponses.map(response => (
             <PrimaryButton
               key={response}
               label={response}
               variant="secondary"
-              style={styles.answer}
-              onPress={() =>
-                setResult(previous => ({
-                  ...previous,
-                  [eye]: {
-                    ...previous[eye],
-                    responses: [...previous[eye].responses, response],
-                  },
-                }))
-              }
+              style={styles.choice}
+              onPress={() => recordFocus(response)}
             />
           ))}
         </View>
-        <Text style={styles.paragraph} accessibilityLiveRegion="polite">
-          {responses.length === 0
-            ? 'No comparisons recorded.'
-            : `${responses.length} recorded · Last answer: ${
-                responses[responses.length - 1]
-              }`}
+        <Text style={styles.note}>
+          Experimental comparison. Screen colors vary across devices.
         </Text>
+        <PrimaryButton label="Cancel" variant="secondary" onPress={goToEye} />
+      </Screen>
+    );
+  }
+
+  if (stage.kind === 'review') {
+    const share = async () => {
+      setSharing(true);
+      setShareError(false);
+      try {
+        await Share.share({message: formatExamResult(result)});
+      } catch {
+        setShareError(true);
+      } finally {
+        setSharing(false);
+      }
+    };
+
+    return (
+      <Screen
+        key="review"
+        route="trialLensExam"
+        title="Review results"
+        showBack={false}>
+        {(['right', 'left'] as const).map(side => (
+          <View key={side} style={styles.eyeResult}>
+            <Text style={styles.condition}>{eyeLabels[side]}</Text>
+            <EyeObservations readings={result[side]} />
+          </View>
+        ))}
+        {shareError ? (
+          <InfoCard
+            title="Sharing unavailable"
+            body="Try opening the share sheet again."
+            tone="warning"
+          />
+        ) : null}
         <PrimaryButton
-          label="Undo last answer"
-          disabled={responses.length === 0}
-          variant="secondary"
-          onPress={() =>
-            setResult(previous => ({
-              ...previous,
-              [eye]: {
-                ...previous[eye],
-                responses: previous[eye].responses.slice(0, -1),
-              },
-            }))
-          }
+          label="Share result"
+          disabled={(!result.right.length && !result.left.length) || sharing}
+          onPress={share}
         />
         <PrimaryButton
-          label={
-            eye === 'right'
-              ? responses.length
-                ? 'Continue to left eye'
-                : 'Skip right eye'
-              : responses.length
-              ? 'Review results'
-              : 'Skip left eye'
-          }
-          onPress={() => setStage(eye === 'right' ? 'left' : 'review')}
-        />
-        <PrimaryButton
-          label="End exam"
+          label="Done"
           variant="secondary"
+          disabled={sharing}
           onPress={actions.resetSession}
         />
       </Screen>
     );
   }
 
-  const {right, left} = result;
-  const hasComparisons =
-    right.responses.length > 0 || left.responses.length > 0;
-  const invalidLens = validateLens(right.lens) || validateLens(left.lens);
-  const updateLens = (eye: Eye, field: LensField, input: string) => {
-    setResult(previous => ({
-      ...previous,
-      [eye]: {...previous[eye], lens: {...previous[eye].lens, [field]: input}},
-    }));
-  };
-  const share = async () => {
-    setSharing(true);
-    setShareError(false);
-    try {
-      await Share.share({message: formatExamResult(result)});
-    } catch {
-      setShareError(true);
-    } finally {
-      setSharing(false);
+  const canCheckFocus =
+    lastReading?.chart.best !== undefined &&
+    lastReading.chart.best.level <= 0.3 &&
+    lastReading.correction !== 'Without correction';
+
+  const finishEye = () => {
+    if (eye === 'right') {
+      setEye('left');
+    } else {
+      setStage({kind: 'review'});
     }
   };
 
   return (
     <Screen
-      key={stage}
+      key={eye}
       route="trialLensExam"
-      title="Review result"
+      title={eyeLabels[eye]}
+      subtitle={occlusion}
       showBack={false}
-      subtitle="Record the trial lens values you want to include, then share the observations.">
-      {(['right', 'left'] as const).map(eye => {
-        const {responses, lens} = result[eye];
-        const error = validateLens(lens);
-
-        return (
-          <View key={eye} style={styles.resultCard}>
-            <Text style={styles.eyeHeading}>{eyeLabels[eye]}</Text>
-            <Text style={styles.paragraph}>
-              {responses.length
-                ? responses.join(' · ')
-                : 'No comparisons recorded.'}
-            </Text>
-            {responses.length > 0 ? (
-              <View style={styles.row}>
-                {lensFields.map(({name, label}) => (
-                  <View key={name} style={styles.lensField}>
-                    <Text style={styles.fieldLabel}>{label}</Text>
-                    <TextInput
-                      accessibilityLabel={`${eyeLabels[eye]} ${label}`}
-                      keyboardType={name === 'axis' ? 'number-pad' : 'numeric'}
-                      onChangeText={text => updateLens(eye, name, text)}
-                      value={lens[name]}
-                      maxLength={8}
-                      style={styles.input}
-                    />
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-          </View>
-        );
-      })}
-      {shareError ? (
-        <InfoCard
-          title="Sharing unavailable"
-          body="Try opening the share sheet again."
-          tone="warning"
+      footer={endButton}>
+      {lastReading ? (
+        <>
+          <EyeObservations readings={readings} />
+          <PrimaryButton
+            label="Check a trial lens"
+            onPress={() => setStage({kind: 'lens'})}
+          />
+          {canCheckFocus ? (
+            <PrimaryButton
+              label="Red–green check"
+              variant="secondary"
+              onPress={() => setStage({kind: 'focus'})}
+            />
+          ) : null}
+        </>
+      ) : (
+        <PrimaryButton
+          label="Start letter chart"
+          onPress={() => beginChart(setup.baseline)}
         />
-      ) : null}
+      )}
       <PrimaryButton
-        label="Share result"
-        disabled={!hasComparisons || Boolean(invalidLens) || sharing}
-        onPress={share}
-      />
-      <PrimaryButton
-        label="Done"
+        label={
+          readings.length
+            ? eye === 'right'
+              ? 'Continue to left eye'
+              : 'Review results'
+            : `Skip ${eye} eye`
+        }
         variant="secondary"
-        disabled={sharing}
-        onPress={actions.resetSession}
+        onPress={finishEye}
       />
     </Screen>
   );
 };
 
 const styles = StyleSheet.create({
-  adjust: {flex: 1, paddingHorizontal: spacing.xs},
-  answer: {width: '48%', paddingHorizontal: spacing.sm},
-  answers: {
+  choice: {width: '48%', paddingHorizontal: spacing.sm},
+  choices: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
     rowGap: spacing.sm,
-    marginBottom: spacing.md,
+    justifyContent: 'space-between',
   },
-  error: {color: colors.danger, marginTop: spacing.sm},
-  eyeHeading: {
+  condition: {
     color: colors.text,
-    fontSize: typography.heading,
+    fontSize: typography.subheading,
     fontWeight: '800',
   },
-  fieldLabel: {color: colors.text, fontSize: typography.caption},
+  eyeResult: {marginBottom: spacing.md},
+  focusHalf: {
+    alignItems: 'center',
+    flex: 1,
+    gap: spacing.sm,
+    justifyContent: 'center',
+    paddingVertical: spacing.lg,
+  },
+  focusTarget: {
+    borderRadius: radii.md,
+    flexDirection: 'row',
+    marginVertical: spacing.md,
+    overflow: 'hidden',
+  },
+  half: {flex: 1, paddingHorizontal: spacing.sm},
   input: {
     borderColor: colors.border,
     borderRadius: radii.sm,
     borderWidth: 1,
     color: colors.text,
     fontSize: typography.body,
-    marginTop: spacing.xs,
     padding: spacing.sm,
   },
   lensField: {flex: 1},
-  paragraph: {
+  note: {
     color: colors.textMuted,
     fontSize: typography.body,
-    lineHeight: 23,
+    lineHeight: 22,
     marginVertical: spacing.sm,
   },
-  resultCard: {
-    backgroundColor: colors.surface,
+  reading: {
     borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    marginBottom: spacing.md,
-    padding: spacing.md,
+    borderBottomWidth: 1,
+    marginBottom: spacing.sm,
+    padding: spacing.sm,
   },
-  row: {flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md},
-  rulerBar: {backgroundColor: colors.text, height: 8},
-  rulerStage: {alignItems: 'center', marginVertical: spacing.lg},
-  targetBar: {position: 'absolute', top: 0, left: 0, backgroundColor: '#000'},
-  targetStage: {
+  row: {flexDirection: 'row', gap: spacing.sm, marginVertical: spacing.md},
+  target: {
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: '#fff',
     borderRadius: radii.md,
-    borderWidth: 1,
     justifyContent: 'center',
-    minHeight: 145,
+    minHeight: 220,
   },
 });

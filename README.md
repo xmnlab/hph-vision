@@ -2,10 +2,11 @@
 
 HPH Vision is organized as a TypeScript monorepo using **pnpm workspaces** and **Turborepo**. The repository contains a React Native mobile application, a shared React Native library, TypeScript core/mobile packages, a FastAPI service, and a shared Python backend library.
 
-The Android pilot guides clinicians through offline trial lens comparisons for
-each eye. The app displays the test target, records the patient's responses and
-shares clinician-entered observations. See the [vision screening research](docs/plans/vision-screening-mvp.md)
-for background on acuity, refraction and candidate phone-only methods.
+The Android pilot measures which letter sizes each eye can read and lets
+clinicians repeat the same test with a known trial correction. The exam works
+offline and shares observations for clinician review.
+See the [vision screening research](docs/plans/vision-screening-mvp.md) for the
+earlier prototype and refraction research.
 
 ## Repository Structure
 
@@ -77,13 +78,22 @@ prerelease in [GitHub Releases](https://github.com/opencarestack/hph-vision/rele
 CI publishes an APK for each successful build on `main`. The APK includes the
 JavaScript bundle and uses the project's test signing key.
 
-For the clinician-led pilot, use a trial lens set, trial frame, eye cover, and
-a ruler. In **Start exam**, complete the safety questions, measure 2 m from the
-patient's eye to the display, and size the on-screen reference to 50 mm. Use
-the displayed target while switching trial lenses and record the responses for
-each eye. Review and share the text result through Android's share sheet.
-**Done** clears the encounter. The app calculates no lens powers and stores no
-patient records.
+In **Start exam**, complete the safety questions, measure 2 m from the eye to
+the display, and adjust the on-screen bar to 50 mm with a ruler. Choose the
+correction worn for the first chart. Ask the patient to read each letter aloud
+and record correct or incorrect. The chart uses five distinct letters at each
+size and reports the smallest tested size with at least three correct answers.
+Test the two eyes separately.
+
+Use **Check a trial lens** to record the lens in the trial frame and repeat the
+chart with a fresh letter sequence. The optional **Red–green check** records
+which side looks sharper with the last tested correction when the letters are
+readable at the required size. That comparison does not recommend a lens
+change. This is a prototype chart with nominal logMAR sizes. Compare the
+handset results with a calibrated clinical chart before field use.
+
+**Share result** opens the Android share sheet with the current encounter.
+**Done** clears it. See the [letter assets and license](packages/mobile/src/features/trial-lens-exam/optotypes/README.md).
 
 To print a reusable cardboard holder, open **Device setup → Cardboard template**,
 enter your phone's body dimensions and choose A4 or Letter. Open **Print or save

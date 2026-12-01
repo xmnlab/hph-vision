@@ -53,7 +53,7 @@ export const TriageScreen = () => {
   return (
     <Screen
       route="triage"
-      subtitle="Confirm these answers with the patient before starting the trial lens comparison.">
+      subtitle="Confirm these answers with the patient before starting the vision check.">
       {questions.map(question => {
         const value = answers[question.id];
         return (
@@ -105,7 +105,7 @@ export const TriageScreen = () => {
       {result.redFlags.length > 0 ? (
         <>
           <InfoCard
-            title="Stop the trial lens comparison"
+            title="Stop the vision check"
             body={
               result.recommendation === 'urgentCare'
                 ? 'Arrange urgent eye care based on the symptoms reported.'
