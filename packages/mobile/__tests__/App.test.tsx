@@ -1,6 +1,11 @@
 import 'react-native';
 import React from 'react';
-import {PermissionsAndroid, Share, TextInput} from 'react-native';
+import {
+  NativeModules,
+  PermissionsAndroid,
+  Share,
+  TextInput,
+} from 'react-native';
 import {afterEach, describe, expect, it, jest} from '@jest/globals';
 import {getTriageQuestions} from '@hiperhealth/hphvision-lib';
 import renderer, {act, type ReactTestRenderer} from 'react-test-renderer';
@@ -60,6 +65,8 @@ const enterLens = (label: string, text: string) => {
 
 afterEach(() => {
   act(() => app?.unmount());
+  delete NativeModules.StudyVoice;
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -200,4 +207,101 @@ it('derives a far-point bracket from camera readings without lens inputs', async
   );
   expect(share.mock.calls[0]?.[0].message).toContain('Left eye: Inconclusive');
   expect(app.root.findAllByType(TextInput)).toHaveLength(0);
+});
+
+it('paces spoken distance guidance and accepts voice answers only for the active target', async () => {
+  jest.useFakeTimers();
+  jest
+    .spyOn(PermissionsAndroid, 'request')
+    .mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED);
+
+  let resolveReply: (result: {status: string; answer: string}) => void;
+  const prompt = jest.fn<
+    (text: string, listen: boolean) => Promise<{status: string; answer: string}>
+  >(
+    () =>
+      new Promise(resolve => {
+        resolveReply = resolve;
+      }),
+  );
+  const cancel = jest.fn();
+  NativeModules.StudyVoice = {
+    supportsInput: jest.fn<() => Promise<boolean>>().mockResolvedValue(true),
+    prompt,
+    cancel,
+  };
+
+  const elapse = async (ms: number) => {
+    await act(async () => jest.advanceTimersByTime(ms));
+  };
+  const reply = async (answer: string) => {
+    await act(async () => resolveReply({status: 'heard', answer}));
+  };
+  const distance = (value: number) => {
+    const camera = app.root.findByType(IrisCamera);
+    for (let i = 0; i < 3; i++) {
+      act(() =>
+        camera.props.onIrisReading({
+          nativeEvent: {status: 'tracking', distanceCm: value, pixelsPerMm: 18},
+        }),
+      );
+    }
+  };
+
+  mount();
+  answerSafety('Start phone-only study');
+  await act(async () => button('Enable camera and voice')?.props.onPress());
+  expect(PermissionsAndroid.request).toHaveBeenCalledWith(
+    PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+  );
+  await elapse(450);
+  expect(prompt).toHaveBeenLastCalledWith(
+    expect.stringContaining('Say start'),
+    true,
+  );
+  await reply('Start.');
+
+  distance(72);
+  await elapse(600);
+  expect(prompt).toHaveBeenLastCalledWith(
+    expect.stringContaining('Move the phone farther. Aim for 90 centimeters'),
+    true,
+  );
+  const positioningCalls = prompt.mock.calls.length;
+  distance(74);
+  distance(76);
+  await elapse(300);
+  expect(prompt).toHaveBeenCalledTimes(positioningCalls);
+  expect(button('Right')?.props.disabled).toBe(true);
+
+  distance(90);
+  await reply('right');
+  expect(cancel).toHaveBeenCalled();
+  await elapse(450);
+  expect(prompt).toHaveBeenLastCalledWith(
+    expect.stringContaining('Say right, down, left, up, or cannot tell'),
+    true,
+  );
+  await reply("I can't tell.");
+  distance(90);
+  await elapse(450);
+  expect(prompt).toHaveBeenLastCalledWith(
+    'Hold still. Which way does the E open?',
+    true,
+  );
+  await reply('skip eye');
+
+  await elapse(450);
+  expect(prompt).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^left eye/),
+    true,
+  );
+  await reply('skip eye');
+  await elapse(450);
+  expect(prompt).toHaveBeenLastCalledWith(
+    expect.stringContaining('Say done'),
+    true,
+  );
+  await reply('done');
+  expect(button('Start phone-only study')).toBeDefined();
 });

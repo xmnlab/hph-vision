@@ -20,6 +20,7 @@ import {
 } from './IrisCamera';
 import {
   describeStudyResult,
+  opticalInterval,
   directions,
   distancesCm,
   recordResponse,
@@ -29,9 +30,29 @@ import {
   type StudyResult,
   type Trial,
 } from './farPoint';
+import {
+  spokenDirection,
+  getStudyVoice,
+  useStudyVoice,
+  type VoiceMode,
+  type VoicePrompt,
+} from './studyVoice';
 
 type Eye = 'right' | 'left';
 type Stage = 'intro' | 'ready' | 'reading' | 'summary';
+
+const spokenResult = (result?: StudyResult): string => {
+  if (result?.kind !== 'measured') {
+    return result ? 'inconclusive' : 'skipped';
+  }
+  const [low, high] = opticalInterval(result.nearCm, result.farCm);
+  return `experimental range, minus ${Math.abs(low)} to minus ${Math.abs(
+    high,
+  )} diopters`;
+};
+
+const directionsPrompt = 'Say right, down, left, up, or cannot tell.';
+const skipPrompt = 'Say skip eye to skip this eye.';
 
 const TumblingE = ({direction, size}: {direction: Direction; size: number}) => {
   const stroke = size / 5;
@@ -60,12 +81,15 @@ const TumblingE = ({direction, size}: {direction: Direction; size: number}) => {
 
 export const PhoneMyopiaStudyScreen = () => {
   const {actions} = useHphVisionApp();
+  const studyVoice = getStudyVoice();
   const [stage, setStage] = useState<Stage>('intro');
   const [eye, setEye] = useState<Eye>('right');
   const [trial, setTrial] = useState<Trial>(startEye);
   const [results, setResults] = useState<Partial<Record<Eye, StudyResult>>>({});
   const [permissionError, setPermissionError] = useState(false);
   const [shareError, setShareError] = useState(false);
+  const [voiceMode, setVoiceMode] = useState<VoiceMode>('off');
+  const [voiceNotice, setVoiceNotice] = useState<string>();
   const [active, setActive] = useState(AppState.currentState !== 'background');
   const [reading, setReading] = useState<CameraReading>();
   const recentDistances = useRef<number[]>([]);
@@ -98,18 +122,40 @@ export const PhoneMyopiaStudyScreen = () => {
     return () => clearInterval(timer);
   }, [stage]);
 
-  const openCamera = async () => {
+  const openCamera = async (withVoice = false) => {
     try {
       const granted = await PermissionsAndroid.request(
         PermissionsAndroid.PERMISSIONS.CAMERA,
       );
       setPermissionError(granted !== PermissionsAndroid.RESULTS.GRANTED);
-      if (granted === PermissionsAndroid.RESULTS.GRANTED) {
-        setStage('ready');
+      if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+        return;
       }
     } catch {
       setPermissionError(true);
+      return;
     }
+
+    if (withVoice && studyVoice) {
+      let microphone = false;
+      try {
+        if (await studyVoice.supportsInput()) {
+          microphone =
+            (await PermissionsAndroid.request(
+              PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+            )) === PermissionsAndroid.RESULTS.GRANTED;
+        }
+      } catch {
+        // Keep spoken guidance available when setting up voice input fails.
+      }
+      setVoiceMode(microphone ? 'conversation' : 'guidance');
+      if (!microphone) {
+        setVoiceNotice(
+          'Voice answers are unavailable. Use the on-screen buttons.',
+        );
+      }
+    }
+    setStage('ready');
   };
 
   const handleReading = ({nativeEvent}: {nativeEvent: CameraReading}) => {
@@ -152,6 +198,160 @@ export const PhoneMyopiaStudyScreen = () => {
     }
   };
 
+  const startReading = () => {
+    setTrial(startEye());
+    setStage('reading');
+  };
+
+  const goalCm = distancesCm[trial.position]!;
+  const distanceCm = reading?.distanceCm;
+  const inPosition =
+    distanceCm !== undefined && Math.abs(distanceCm - goalCm) <= goalCm * 0.07;
+  const targetPixels =
+    targetHeightMm(inPosition ? distanceCm : goalCm) *
+    (reading?.pixelsPerMm ?? 0);
+  const tooSmall =
+    reading !== undefined &&
+    (!Number.isFinite(targetPixels) || targetPixels < 10);
+  const cameraError =
+    reading?.status === 'cameraUnavailable' ||
+    reading?.status === 'cameraUncalibrated';
+  const showTarget = active && inPosition && !tooSmall && !cameraError;
+  const instruction = !distanceCm
+    ? 'Face the camera and hold the phone still.'
+    : !inPosition
+    ? distanceCm < goalCm
+      ? 'Move the phone farther away.'
+      : 'Move the phone closer.'
+    : 'Hold still. Which way does the E open?';
+
+  const recordAnswer = (answer: Direction | 'Cannot tell') => {
+    if (
+      !showTarget ||
+      distanceCm === undefined ||
+      Date.now() - lastFrame.current > 1000
+    ) {
+      return false;
+    }
+    const next = recordResponse(trial, answer, distanceCm);
+    if ('trial' in next) {
+      setTrial(next.trial);
+    } else {
+      finishEye(next.result);
+    }
+    return true;
+  };
+
+  const nextEye = eye === 'right' ? 'left' : 'right';
+  const listening = voiceMode === 'conversation';
+  let prompt: VoicePrompt | undefined;
+  if (stage === 'ready') {
+    prompt = {
+      key: `ready:${eye}`,
+      repeatText: `Say start when ready. ${skipPrompt}`,
+      text: `${eye} eye. Test without glasses or contact lenses. Cover your ${nextEye} eye without pressing. Hold the phone at eye height and face the front camera. ${
+        listening
+          ? `Say start when ready. ${skipPrompt}`
+          : 'Voice answers are unavailable. Tap Start eye when ready.'
+      }`,
+    };
+  } else if (stage === 'summary') {
+    prompt = {
+      key: 'summary',
+      repeatText: 'Say done to close the study.',
+      text: `Study complete. Right eye, ${spokenResult(
+        results.right,
+      )}. Left eye, ${spokenResult(
+        results.left,
+      )}. For research comparison only. ${
+        listening
+          ? 'Say done to close the study.'
+          : 'Tap Done to close the study.'
+      }`,
+    };
+  } else if (stage === 'reading') {
+    if (cameraError || tooSmall) {
+      prompt = {
+        key: `unavailable:${eye}`,
+        text: `This phone could not measure this eye. ${
+          listening ? 'Say continue.' : 'Tap Continue.'
+        }`,
+      };
+    } else if (showTarget) {
+      prompt = {
+        key: `symbol:${eye}:${trial.position}:${trial.symbols.length}`,
+        text: listening
+          ? `Hold still. Which way does the E open?${
+              trial.symbols.length === 7 ? ` ${directionsPrompt}` : ''
+            }`
+          : 'Hold still. Which way does the E open? Tap your answer.',
+        repeatText: `Which way does the E open? ${directionsPrompt} ${skipPrompt}`,
+      };
+    } else {
+      const movement =
+        distanceCm === undefined
+          ? 'align'
+          : distanceCm < goalCm
+          ? 'farther'
+          : 'closer';
+      const adjustment =
+        distanceCm === undefined
+          ? 'Face the camera and hold the phone at eye height.'
+          : `You are about ${
+              Math.round(distanceCm / 5) * 5
+            } centimeters away. Move the phone ${movement}.`;
+      prompt = {
+        key: `position:${eye}:${trial.position}:${movement}`,
+        text: `${adjustment} Aim for ${goalCm} centimeters from your open eye.`,
+        positioning: true,
+      };
+    }
+  }
+
+  useStudyVoice({
+    active,
+    mode: voiceMode,
+    prompt,
+    onReply: answer => {
+      if (stage === 'summary' && answer === 'done') {
+        actions.resetSession();
+        return true;
+      }
+      if (stage === 'ready' && (answer === 'start' || answer === 'start eye')) {
+        startReading();
+        return true;
+      }
+      if ((stage === 'ready' || stage === 'reading') && answer === 'skip eye') {
+        finishEye();
+        return true;
+      }
+      if (
+        stage === 'reading' &&
+        (cameraError || tooSmall) &&
+        answer === 'continue'
+      ) {
+        finishEye({kind: 'inconclusive'});
+        return true;
+      }
+      const statedDirection = spokenDirection(answer);
+      return stage === 'reading' && statedDirection !== undefined
+        ? recordAnswer(statedDirection)
+        : false;
+    },
+    onUnavailable: input => {
+      setVoiceMode(input ? 'guidance' : 'off');
+      setVoiceNotice(
+        input
+          ? 'Voice answers are unavailable. Use the on-screen buttons.'
+          : 'Spoken guidance is unavailable. Check Android’s installed English text-to-speech voices, or use the on-screen instructions.',
+      );
+    },
+  });
+
+  const voiceFeedback = voiceNotice ? (
+    <Text style={styles.note}>{voiceNotice}</Text>
+  ) : null;
+
   const endButton = (
     <PrimaryButton
       label="End study"
@@ -187,10 +387,26 @@ export const PhoneMyopiaStudyScreen = () => {
             tone="warning"
           />
         ) : null}
+        {studyVoice ? (
+          <>
+            <Text style={styles.note}>
+              For solo testing, turn on voice before taking off your glasses.
+              The phone speaks in English and listens for your answer after each
+              question. Voice replies require Android 12 or later and an
+              installed English (US) speech model.
+            </Text>
+            <PrimaryButton
+              label="Enable camera and voice"
+              disabled={!isIrisCameraAvailable}
+              onPress={() => openCamera(true)}
+            />
+          </>
+        ) : null}
         <PrimaryButton
           label="Enable front camera"
+          variant={studyVoice ? 'secondary' : 'primary'}
           disabled={!isIrisCameraAvailable}
-          onPress={openCamera}
+          onPress={() => openCamera()}
         />
       </Screen>
     );
@@ -208,6 +424,7 @@ export const PhoneMyopiaStudyScreen = () => {
         <Text selectable style={styles.note}>
           {report}
         </Text>
+        {voiceFeedback}
         {shareError ? (
           <InfoCard
             title="Sharing unavailable"
@@ -250,16 +467,13 @@ export const PhoneMyopiaStudyScreen = () => {
           {eye === 'right' ? 'left' : 'right'} eye without pressing on it. Hold
           the screen and its front camera facing the open eye at eye height.
         </Text>
+        {voiceFeedback}
         <Text style={styles.note}>
-          An assistant can tap the direction the patient reports.
+          {listening
+            ? 'Say Start when the phone finishes speaking, or tap Start eye.'
+            : 'An assistant can tap the direction the patient reports.'}
         </Text>
-        <PrimaryButton
-          label="Start eye"
-          onPress={() => {
-            setTrial(startEye());
-            setStage('reading');
-          }}
-        />
+        <PrimaryButton label="Start eye" onPress={startReading} />
         <PrimaryButton
           label="Skip eye"
           variant="secondary"
@@ -268,28 +482,6 @@ export const PhoneMyopiaStudyScreen = () => {
       </Screen>
     );
   }
-
-  const goalCm = distancesCm[trial.position]!;
-  const distanceCm = reading?.distanceCm;
-  const inPosition =
-    distanceCm !== undefined && Math.abs(distanceCm - goalCm) <= goalCm * 0.07;
-  const targetPixels =
-    targetHeightMm(inPosition ? distanceCm : goalCm) *
-    (reading?.pixelsPerMm ?? 0);
-  const tooSmall =
-    reading !== undefined &&
-    (!Number.isFinite(targetPixels) || targetPixels < 10);
-  const cameraError =
-    reading?.status === 'cameraUnavailable' ||
-    reading?.status === 'cameraUncalibrated';
-  const showTarget = active && inPosition && !tooSmall && !cameraError;
-  const instruction = !distanceCm
-    ? 'Face the camera and hold the phone still.'
-    : !inPosition
-    ? distanceCm < goalCm
-      ? 'Move the phone farther away.'
-      : 'Move the phone closer.'
-    : 'Hold still. Which way does the E open?';
 
   return (
     <View style={styles.study}>
@@ -300,6 +492,7 @@ export const PhoneMyopiaStudyScreen = () => {
         title={title}
         showBack={false}
         footer={endButton}>
+        {voiceFeedback}
         {cameraError || tooSmall ? (
           <>
             <InfoCard
@@ -341,21 +534,7 @@ export const PhoneMyopiaStudyScreen = () => {
                   style={styles.answer}
                   variant="secondary"
                   disabled={!showTarget}
-                  onPress={() => {
-                    if (
-                      !showTarget ||
-                      distanceCm === undefined ||
-                      Date.now() - lastFrame.current > 1000
-                    ) {
-                      return;
-                    }
-                    const next = recordResponse(trial, answer, distanceCm);
-                    if ('trial' in next) {
-                      setTrial(next.trial);
-                    } else {
-                      finishEye(next.result);
-                    }
-                  }}
+                  onPress={() => recordAnswer(answer)}
                 />
               ))}
             </View>

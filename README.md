@@ -87,6 +87,16 @@ The front camera measures eye-to-phone distance while the patient identifies
 rotating targets. See the [study design and validation plan](docs/plans/phone-myopia-study.md)
 for the measurement limits and the positive-power research path.
 
+For solo use, complete the safety questions and choose **Enable camera and
+voice** before removing your glasses. The study speaks the target distance
+and movement directions, and asks for each answer once the phone is steady.
+After the prompt, say **start**, **right**, **down**, **left**, **up**,
+**cannot tell**, or **skip eye** as appropriate. At the end it reads the
+results and waits for **done**. Voice input uses the installed on-device
+English (US) recognizer on Android 12 or later. A local English
+text-to-speech voice provides spoken guidance. Touch controls are available
+if microphone permission or either speech service is unavailable.
+
 In **Start exam**, complete the safety questions, measure 2 m from the eye to
 the display, and adjust the on-screen bar to 50 mm with a ruler. Choose the
 correction worn for the first chart. Ask the patient to read each letter aloud
