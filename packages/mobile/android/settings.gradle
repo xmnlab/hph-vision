@@ -1,6 +1,19 @@
-pluginManagement { includeBuild("../../../node_modules/@react-native/gradle-plugin") }
+pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
 plugins { id("com.facebook.react.settings") }
-extensions.configure(com.facebook.react.ReactSettingsExtension) { ex -> ex.autolinkLibrariesFromCommand() }
+
+def autolinkingInputs = layout.rootDirectory.files(
+    "../package.json",
+    "../react-native.config.js",
+    "../../../pnpm-lock.yaml"
+)
+extensions.configure(com.facebook.react.ReactSettingsExtension) { extension ->
+    extension.autolinkLibrariesFromCommand(
+        ["node", "node_modules/react-native/cli.js", "config"],
+        file(".."),
+        autolinkingInputs
+    )
+}
+
 rootProject.name = 'hphvision'
 include ':app'
-includeBuild('../../../node_modules/@react-native/gradle-plugin')
+includeBuild('../node_modules/@react-native/gradle-plugin')

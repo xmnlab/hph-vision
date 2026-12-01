@@ -71,6 +71,11 @@ pnpm check
 
 # Mobile Development
 
+For handset testing, download `hph-vision-android.apk` from an Android test
+prerelease in [GitHub Releases](https://github.com/opencarestack/hph-vision/releases).
+CI publishes an APK for each successful build on `main`. The APK includes the
+JavaScript bundle and uses the project's test signing key.
+
 Run the development server:
 
 ```bash

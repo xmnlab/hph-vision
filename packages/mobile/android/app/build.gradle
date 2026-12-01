@@ -10,10 +10,10 @@ react {
     /* Monorepo folders */
     // The React Native app package root: packages/mobile.
     root = file("../..")
-    // JS dependencies are hoisted to the repository root by pnpm workspaces.
-    reactNativeDir = file("../../../../node_modules/react-native")
-    codegenDir = file("../../../../node_modules/@react-native/codegen")
-    cliFile = file("../../../../node_modules/react-native/cli.js")
+    // pnpm links the app's direct dependencies in packages/mobile/node_modules.
+    reactNativeDir = file("../../node_modules/react-native")
+    codegenDir = file("../../node_modules/@react-native/codegen")
+    cliFile = file("../../node_modules/react-native/cli.js")
 
     /* Variants */
     //   The list of variants to that are debuggable. For those we're going to

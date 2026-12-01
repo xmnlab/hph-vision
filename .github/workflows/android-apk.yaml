@@ -1,0 +1,115 @@
+name: Android test APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-apk.yaml'
+      - 'packages/mobile/**'
+      - 'packages/mobile-lib/**'
+      - 'babel.config.js'
+      - '.npmrc'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Assemble APK with bundled JavaScript
+        working-directory: packages/mobile/android
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Verify test APK
+        run: |
+          apk=packages/mobile/android/app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          unzip -tq "$apk"
+          unzip -l "$apk" assets/index.android.bundle
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
+          install -D -m 644 "$apk" artifacts/hph-vision-android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hph-vision-android
+          path: artifacts/hph-vision-android.apk
+          if-no-files-found: error
+
+  publish:
+    name: Publish Android prerelease
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: android-apk-${{ github.sha }}
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hph-vision-android
+          path: artifacts
+
+      - name: Publish signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="android-$GITHUB_SHA"
+          apk=artifacts/hph-vision-android.apk
+          test -s "$apk"
+
+          if release=$(gh release view "$tag" --json assets,isDraft 2>/dev/null); then
+            if ! jq -e 'any(.assets[]; .name == "hph-vision-android.apk")' <<<"$release" >/dev/null; then
+              gh release upload "$tag" "$apk"
+            fi
+            if jq -e '.isDraft' <<<"$release" >/dev/null; then
+              gh release edit "$tag" --draft=false --prerelease --latest=false
+            fi
+          else
+            gh release create "$tag" "$apk" \
+              --target "$GITHUB_SHA" \
+              --prerelease --latest=false \
+              --title "Android test build — $GITHUB_SHA" \
+              --notes "Install hph-vision-android.apk to test HPH Vision on an Android device. This build uses the test signing key."
+          fi
