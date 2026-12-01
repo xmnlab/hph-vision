@@ -13,6 +13,7 @@ import {ResultsScreen} from '../features/results/ResultsScreen';
 import {SettingsScreen} from '../features/settings/SettingsScreen';
 import {TemplateGenerationScreen} from '../features/template-generation/TemplateGenerationScreen';
 import {TriageScreen} from '../features/triage/TriageScreen';
+import {TrialLensExamScreen} from '../features/trial-lens-exam/TrialLensExamScreen';
 import {VisorAssemblyScreen} from '../features/visor-assembly/VisorAssemblyScreen';
 
 const screens: Record<AppRoute, React.ComponentType> = {
@@ -24,6 +25,7 @@ const screens: Record<AppRoute, React.ComponentType> = {
   visorAssembly: VisorAssemblyScreen,
   acuityTest: AcuityTestScreen,
   refractionTest: RefractionTestScreen,
+  trialLensExam: TrialLensExamScreen,
   results: ResultsScreen,
   reporting: ReportScreen,
   clinicianReview: ClinicianReviewScreen,

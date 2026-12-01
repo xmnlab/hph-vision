@@ -2,9 +2,10 @@
 
 HPH Vision is organized as a TypeScript monorepo using **pnpm workspaces** and **Turborepo**. The repository contains a React Native mobile application, a shared React Native library, TypeScript core/mobile packages, a FastAPI service, and a shared Python backend library.
 
-The first product milestone is an assisted, offline distance visual acuity
-pilot on Android. See the [mobile vision screening MVP](docs/plans/vision-screening-mvp.md)
-for the repository review, evidence and implementation sequence.
+The Android pilot guides clinicians through offline trial lens comparisons for
+each eye. The app displays the test target, records the patient's responses and
+shares clinician-entered observations. See the [vision screening research](docs/plans/vision-screening-mvp.md)
+for background on acuity, refraction and candidate phone-only methods.
 
 ## Repository Structure
 
@@ -75,6 +76,18 @@ For handset testing, download `hph-vision-android.apk` from an Android test
 prerelease in [GitHub Releases](https://github.com/opencarestack/hph-vision/releases).
 CI publishes an APK for each successful build on `main`. The APK includes the
 JavaScript bundle and uses the project's test signing key.
+
+For the clinician-led pilot, use a trial lens set, trial frame, eye cover, and
+a ruler. In **Start exam**, complete the safety questions, measure 2 m from the
+patient's eye to the display, and size the on-screen reference to 50 mm. Use
+the displayed target while switching trial lenses and record the responses for
+each eye. Review and share the text result through Android's share sheet.
+**Done** clears the encounter. The app calculates no lens powers and stores no
+patient records.
+
+To print a reusable cardboard holder, open **Device setup → Cardboard template**,
+enter your phone's body dimensions and choose A4 or Letter. Open **Print or save
+PDF**, use actual size, and verify the printed 50 mm square before cutting.
 
 Run the development server:
 

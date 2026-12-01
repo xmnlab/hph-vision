@@ -1,6 +1,5 @@
 import React, {useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
-import {InfoCard} from '../../components/feedback/InfoCard';
 import {PrimaryButton} from '../../components/forms/PrimaryButton';
 import {Screen} from '../../components/layout/Screen';
 import {useHphVisionApp} from '../../state/sessionStore';
@@ -28,12 +27,7 @@ export const VisorAssemblyScreen = () => {
   return (
     <Screen
       route="visorAssembly"
-      subtitle="Confirm the printed template and physical assembly before showing optotypes.">
-      <InfoCard
-        title="MVP manual environment check"
-        body="Sensor and camera checks are not active yet. This checklist records the quality gates that will later feed the reliability score."
-        tone="warning"
-      />
+      subtitle="Check the print scale and the fit before placing your phone in the holder.">
       {instructions.map(instruction => (
         <View key={instruction.id} style={styles.instructionCard}>
           <Text style={styles.step}>Step {instruction.step}</Text>
@@ -62,9 +56,9 @@ export const VisorAssemblyScreen = () => {
         </Pressable>
       ))}
       <PrimaryButton
-        label="Continue to acuity prototype"
+        label="Done with device setup"
         disabled={!allChecked}
-        onPress={() => actions.navigate('acuityTest')}
+        onPress={actions.resetSession}
       />
     </Screen>
   );

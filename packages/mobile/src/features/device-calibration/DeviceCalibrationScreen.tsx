@@ -6,7 +6,6 @@ import {
   validateDeviceProfile,
   type DeviceProfile,
 } from '@hiperhealth/hphvision-lib';
-import {getDeviceDetectionInput} from '../../integrations/device-info/getDeviceDetectionInput';
 import {InfoCard} from '../../components/feedback/InfoCard';
 import {FieldLabel} from '../../components/forms/FieldLabel';
 import {PrimaryButton} from '../../components/forms/PrimaryButton';
@@ -33,22 +32,23 @@ const defaultProfile: DeviceProfile = deviceProfiles[1] ??
   };
 
 const parseDimension = (value: string): number =>
-  Number.parseFloat(value.replace(',', '.'));
+  Number(value.trim().replace(',', '.'));
 
 export const DeviceCalibrationScreen = () => {
   const {state, actions} = useHphVisionApp();
   const initialProfile = state.deviceProfile ?? defaultProfile;
-  const [modelName, setModelName] = useState(initialProfile.modelName);
+  const [modelName, setModelName] = useState(
+    state.deviceProfile?.modelName ?? '',
+  );
   const [bodyWidthMm, setBodyWidthMm] = useState(
-    String(initialProfile.bodyWidthMm),
+    state.deviceProfile ? String(state.deviceProfile.bodyWidthMm) : '',
   );
   const [bodyHeightMm, setBodyHeightMm] = useState(
-    String(initialProfile.bodyHeightMm),
+    state.deviceProfile ? String(state.deviceProfile.bodyHeightMm) : '',
   );
   const [thicknessMm, setThicknessMm] = useState(
-    String(initialProfile.thicknessMm),
+    state.deviceProfile ? String(state.deviceProfile.thicknessMm) : '',
   );
-  const detectionInput = useMemo(() => getDeviceDetectionInput(), []);
 
   const profile = useMemo<DeviceProfile>(
     () => ({
@@ -77,20 +77,12 @@ export const DeviceCalibrationScreen = () => {
   return (
     <Screen
       route="deviceCalibration"
-      subtitle="Use a known generic profile or manually enter the phone body dimensions in millimeters.">
-      <InfoCard
-        title="Detected screen signal"
-        body={`OS: ${detectionInput.os ?? 'unknown'}, screen: ${
-          detectionInput.screenWidthPx ?? 'n/a'
-        } × ${detectionInput.screenHeightPx ?? 'n/a'} px, density: ${
-          detectionInput.pixelDensity ?? 'n/a'
-        }. Model matching will be added after device-info integration is selected.`}
-      />
+      subtitle="Measure the outside of the phone as it will sit in the cardboard holder. Use millimeters.">
       <FieldLabel>Phone model label</FieldLabel>
       <TextInput
         accessibilityLabel="Phone model label"
         onChangeText={setModelName}
-        placeholder="Medium phone"
+        placeholder="Optional"
         style={styles.input}
         value={modelName}
       />

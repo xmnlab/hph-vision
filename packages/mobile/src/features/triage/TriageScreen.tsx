@@ -45,30 +45,15 @@ export const TriageScreen = () => {
     setAnswers(previous => ({...previous, [questionId]: value}));
   };
 
-  const markAllNo = () => {
-    const nextAnswers: Record<string, boolean> = {};
-    questions.forEach(question => {
-      nextAnswers[question.id] = false;
-    });
-    setAnswers(nextAnswers);
-  };
-
-  const saveAndContinue = () => {
+  const continueToExam = () => {
     actions.saveTriage(normalizedAnswers, result);
-    actions.navigate(
-      result.canContinueSelfTest ? 'deviceCalibration' : 'results',
-    );
+    actions.navigate('trialLensExam');
   };
 
   return (
     <Screen
       route="triage"
-      subtitle="Positive red-flag answers stop the self-test and recommend professional care.">
-      <InfoCard
-        title="Safety first"
-        body="This branch is intentionally conservative. The app should not continue to vision testing when red flags are present or unanswered."
-        tone="warning"
-      />
+      subtitle="Confirm these answers with the patient before starting the trial lens comparison.">
       {questions.map(question => {
         const value = answers[question.id];
         return (
@@ -77,6 +62,8 @@ export const TriageScreen = () => {
             <View style={styles.answerRow}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`${question.fallbackPrompt} Yes`}
+                accessibilityState={{selected: value === true}}
                 onPress={() => selectAnswer(question.id, true)}
                 style={[
                   styles.answer,
@@ -94,6 +81,8 @@ export const TriageScreen = () => {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`${question.fallbackPrompt} No`}
+                accessibilityState={{selected: value === false}}
                 onPress={() => selectAnswer(question.id, false)}
                 style={[
                   styles.answer,
@@ -113,33 +102,26 @@ export const TriageScreen = () => {
           </View>
         );
       })}
-      <InfoCard
-        title={
-          result.canContinueSelfTest
-            ? 'Ready to continue'
-            : 'Professional care recommended'
-        }
-        body={
-          result.canContinueSelfTest
-            ? 'No blocking triage answers were recorded.'
-            : `${result.redFlags.length} red flag(s), ${result.unansweredQuestionIds.length} unanswered question(s). Recommendation: ${result.recommendation}.`
-        }
-        tone={result.canContinueSelfTest ? 'success' : 'danger'}
-      />
-      <PrimaryButton
-        label="Mark all as no red flags"
-        variant="secondary"
-        onPress={markAllNo}
-      />
-      <PrimaryButton
-        label={
-          result.canContinueSelfTest
-            ? 'Continue to device calibration'
-            : 'Show result guidance'
-        }
-        disabled={!allAnswered}
-        onPress={saveAndContinue}
-      />
+      {result.redFlags.length > 0 ? (
+        <>
+          <InfoCard
+            title="Stop the trial lens comparison"
+            body={
+              result.recommendation === 'urgentCare'
+                ? 'Arrange urgent eye care based on the symptoms reported.'
+                : 'Arrange professional eye care before continuing with vision testing.'
+            }
+            tone="warning"
+          />
+          <PrimaryButton label="End exam" onPress={actions.resetSession} />
+        </>
+      ) : (
+        <PrimaryButton
+          label="Continue to exam setup"
+          disabled={!allAnswered || !result.canContinueSelfTest}
+          onPress={continueToExam}
+        />
+      )}
     </Screen>
   );
 };

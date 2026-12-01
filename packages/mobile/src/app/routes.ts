@@ -7,6 +7,7 @@ export type AppRoute =
   | 'visorAssembly'
   | 'acuityTest'
   | 'refractionTest'
+  | 'trialLensExam'
   | 'results'
   | 'reporting'
   | 'clinicianReview'
@@ -19,10 +20,10 @@ export type RouteDescriptor = {
 };
 
 export const ROUTES: RouteDescriptor[] = [
-  {id: 'disclaimer', title: 'Clinical disclaimer', stepLabel: 'Consent'},
+  {id: 'disclaimer', title: 'HPH Vision', stepLabel: 'Consent'},
   {id: 'onboarding', title: 'Onboarding', stepLabel: 'Basics'},
   {id: 'triage', title: 'Safety triage', stepLabel: 'Safety'},
-  {id: 'deviceCalibration', title: 'Device calibration', stepLabel: 'Device'},
+  {id: 'deviceCalibration', title: 'Measure phone', stepLabel: 'Device'},
   {id: 'templateGeneration', title: 'Template preview', stepLabel: 'Template'},
   {id: 'visorAssembly', title: 'Visor assembly', stepLabel: 'Assembly'},
   {id: 'acuityTest', title: 'Acuity prototype', stepLabel: 'Acuity'},
@@ -31,10 +32,11 @@ export const ROUTES: RouteDescriptor[] = [
     title: 'Refraction prototype',
     stepLabel: 'Refraction',
   },
+  {id: 'trialLensExam', title: 'Trial lens comparison', stepLabel: 'Exam'},
   {id: 'results', title: 'Result summary', stepLabel: 'Results'},
   {id: 'reporting', title: 'Report export', stepLabel: 'Report'},
   {id: 'clinicianReview', title: 'Clinician review', stepLabel: 'Handoff'},
-  {id: 'settings', title: 'Settings', stepLabel: 'Settings'},
+  {id: 'settings', title: 'Device setup', stepLabel: 'Settings'},
 ];
 
 export const getRouteDescriptor = (route: AppRoute): RouteDescriptor => {

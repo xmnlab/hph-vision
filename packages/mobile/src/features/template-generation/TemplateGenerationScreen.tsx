@@ -8,8 +8,10 @@ import {
 import {InfoCard} from '../../components/feedback/InfoCard';
 import {PrimaryButton} from '../../components/forms/PrimaryButton';
 import {Screen} from '../../components/layout/Screen';
-import {createTemplatePreviewFile} from '../../integrations/filesystem/reportFiles';
-import {shareGeneratedFile} from '../../integrations/sharing/share';
+import {
+  canPrintTemplate,
+  printTemplate,
+} from '../../integrations/printing/printTemplate';
 import {useHphVisionApp} from '../../state/sessionStore';
 import {colors, radii, spacing, typography} from '../../theme';
 import {formatMillimeters} from '../../utils/format';
@@ -19,7 +21,8 @@ const pageSizes: PageSize[] = ['LETTER', 'A4'];
 export const TemplateGenerationScreen = () => {
   const {state, actions} = useHphVisionApp();
   const [pageSize, setPageSize] = useState<PageSize>('LETTER');
-  const [shareMessage, setShareMessage] = useState<string | undefined>();
+  const [printing, setPrinting] = useState(false);
+  const [printError, setPrintError] = useState(false);
   const phone = state.phoneGeometry;
   const options = useMemo<TemplateOptions>(
     () => ({
@@ -51,14 +54,20 @@ export const TemplateGenerationScreen = () => {
     actions.navigate('visorAssembly');
   };
 
-  const previewShare = async () => {
+  const openPrintDialog = async () => {
     if (!templateDocument) {
       return;
     }
 
-    const file = await createTemplatePreviewFile(templateDocument);
-    const result = await shareGeneratedFile(file);
-    setShareMessage(result.message);
+    setPrinting(true);
+    setPrintError(false);
+    try {
+      await printTemplate(templateDocument);
+    } catch {
+      setPrintError(true);
+    } finally {
+      setPrinting(false);
+    }
   };
 
   if (!phone) {
@@ -82,11 +91,7 @@ export const TemplateGenerationScreen = () => {
   return (
     <Screen
       route="templateGeneration"
-      subtitle="Generate the cardboard visor/support template from shared library geometry.">
-      <InfoCard
-        title="Template generation scope"
-        body="The library generates geometry and assembly instructions. The app will own native PDF rendering, print, save, and sharing in a later implementation step."
-      />
+      subtitle="Print at actual size and check the 50 mm square before cutting. Dashed lines are folds. Dotted lines are guides.">
       <View style={styles.choiceWrap}>
         {pageSizes.map(size => (
           <Pressable
@@ -141,28 +146,26 @@ export const TemplateGenerationScreen = () => {
           tone="danger"
         />
       )}
-      {templateDocument ? (
-        <View style={styles.elementCard}>
-          <Text style={styles.previewTitle}>Page elements</Text>
-          {templateDocument.pages[0]?.elements.slice(0, 6).map(element => (
-            <Text key={element.id} style={styles.previewLine}>
-              {element.role}: {element.id}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-      {shareMessage ? (
-        <InfoCard title="Share stub" body={shareMessage} tone="success" />
+      {!canPrintTemplate || printError ? (
+        <InfoCard
+          title="Printing unavailable"
+          body={
+            canPrintTemplate
+              ? 'Try opening the Android print dialog again.'
+              : 'Open the Android build to print or save the template.'
+          }
+          tone="warning"
+        />
       ) : null}
       <PrimaryButton
-        label="Preview native share stub"
-        disabled={!templateDocument}
-        variant="secondary"
-        onPress={previewShare}
+        label="Print or save PDF"
+        disabled={!templateDocument || !canPrintTemplate || printing}
+        onPress={openPrintDialog}
       />
       <PrimaryButton
-        label="Continue to assembly checklist"
+        label="Assembly instructions"
         disabled={!templateDocument}
+        variant="secondary"
         onPress={saveAndContinue}
       />
     </Screen>
@@ -198,14 +201,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
     marginBottom: spacing.md,
-  },
-  elementCard: {
-    backgroundColor: colors.surfaceMuted,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    marginBottom: spacing.md,
-    padding: spacing.lg,
   },
   previewCard: {
     backgroundColor: colors.surface,
