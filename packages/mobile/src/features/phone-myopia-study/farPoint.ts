@@ -12,7 +12,6 @@ export type Trial = {
   position: number;
   symbols: Direction[];
   correct: number;
-  distances: number[];
   lastFailedCm?: number;
 };
 
@@ -27,7 +26,6 @@ const openPosition = (position: number, lastFailedCm?: number): Trial => ({
     () => directions[Math.floor(Math.random() * directions.length)]!,
   ),
   correct: 0,
-  distances: [],
   lastFailedCm,
 });
 
@@ -40,18 +38,15 @@ export const recordResponse = (
 ): {trial: Trial} | {result: StudyResult} => {
   const symbols = trial.symbols.slice(1);
   const correct = trial.correct + Number(trial.symbols[0] === answer);
-  const distances = [...trial.distances, distanceCm];
   if (symbols.length) {
-    return {trial: {...trial, symbols, correct, distances}};
+    return {trial: {...trial, symbols, correct}};
   }
 
-  const mean =
-    distances.reduce((sum, distance) => sum + distance, 0) / distances.length;
   if (correct >= 5) {
     return {
       result:
-        trial.lastFailedCm && trial.lastFailedCm > mean
-          ? {kind: 'measured', nearCm: mean, farCm: trial.lastFailedCm}
+        trial.lastFailedCm && trial.lastFailedCm > distanceCm
+          ? {kind: 'measured', nearCm: distanceCm, farCm: trial.lastFailedCm}
           : {kind: 'inconclusive'},
     };
   }
@@ -59,7 +54,7 @@ export const recordResponse = (
   const next = trial.position + 1;
   return next >= distancesCm.length
     ? {result: {kind: 'inconclusive'}}
-    : {trial: openPosition(next, mean)};
+    : {trial: openPosition(next, distanceCm)};
 };
 
 export const opticalInterval = (

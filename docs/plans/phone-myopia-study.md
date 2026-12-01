@@ -31,7 +31,9 @@ later. The earlier fixed-distance chart remains an acuity check.
 
 1. Test one eye at a time without optical correction, starting at 60 cm.
    Move to 49, 40, 33, and 27 cm as needed. Hold the camera straight toward
-   the eye and wait for stable tracking. At the same focal length and image
+   the eye and wait for a stable estimate within 10% of the target distance.
+   At 60 cm, this allows 54 to 66 cm. Each subsequent distance must be closer
+   than the previous failed measurement. At the same focal length and image
    resolution, the iris spans about 1.5 times as many pixels at 60 cm as it
    does at 90 cm. Each handset still needs distance and tracking checks.
 2. The native module resolves front-camera focal length and maps face landmarks
@@ -39,19 +41,22 @@ later. The earlier fixed-distance chart remains an acuity check.
    diameter, so individual anatomy and camera metadata can bias the distance.
    Frames are processed locally. The app transmits only numerical readings
    between Android and JavaScript and retains no camera frames.
-3. At each distance, show seven independently oriented E targets with a
-   nominal five-arcminute height. Screen density comes from Android display
-   metadata. At least five correct answers make a position pass. A clipped,
-   unstable or undersized measurement produces no interval.
+3. At each distance, use the starting estimate to size seven independently
+   oriented E targets to a nominal height of five arcminutes. Screen
+   density comes from Android display metadata. The camera pauses, and the
+   target size and distance estimate stay fixed through all seven answers.
+   The participant should keep roughly the same position. Movement after
+   the starting measurement adds uncertainty. At least five correct
+   answers make a position pass.
 4. Convert the nearer passed and farther failed distances in meters to negative
    reciprocal powers. The displayed bracket uses outward quarter-diopter
    rounding to describe the tested distances. It is a geometric bracket with
    unknown clinical uncertainty. There is no numeric result without both sides
    of the bracket. The app leaves positive sphere, cylinder and axis
-   unmeasured. A pass at 60 cm is inconclusive. Far points beyond that
-   distance, including some milder myopia, cannot be bracketed by this
-   sequence. The far endpoint corresponds to about −1.67 D in the ideal
-   reciprocal-distance model, before tolerance and rounding.
+   unmeasured. A pass at the first distance is inconclusive. Far points
+   beyond the starting measurement, including some milder myopia, cannot
+   be bracketed by this sequence. The nominal 60 cm target corresponds to
+   about −1.67 D in the ideal reciprocal-distance model.
 
 The Android build fetches the pinned [MediaPipe Face Landmarker V1 task](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)
 from Google and verifies its SHA-256 before packaging. Camera frames are used
@@ -66,8 +71,8 @@ The study draws the rotating E in code and uses no downloaded chart imagery.
 A positioning announcement samples the current distance once and plays it
 in full. Updates during playback are available to the next announcement.
 When the app asks a question, it finishes speaking before listening. An
-answer from an earlier question is discarded if tracking or the target
-changes. The recognizer can end a listening attempt early when it detects
+answer from an earlier question is discarded when the study has advanced
+to another question or distance. The recognizer can end a listening attempt early when it detects
 silence. The app gives another prompt if the same question is still active.
 
 ## Before clinical use

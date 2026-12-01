@@ -180,7 +180,7 @@ describe('distance letter testing', () => {
   });
 });
 
-it('derives a far-point bracket from camera readings without lens inputs', async () => {
+it('locks each distance once within the ten percent start window', async () => {
   jest.spyOn(Math, 'random').mockReturnValue(0);
   jest
     .spyOn(PermissionsAndroid, 'request')
@@ -205,31 +205,41 @@ it('derives a far-point bracket from camera readings without lens inputs', async
   };
 
   expect(button('Right')?.props.disabled).toBe(true);
-  stableDistance(60);
+  stableDistance(53);
+  expect(button('Right')?.props.disabled).toBe(true);
+  stableDistance(54);
+  expect(app.root.findAllByType(IrisCamera)).toHaveLength(0);
   for (let symbol = 0; symbol < 7; symbol++) {
     press('Cannot tell');
   }
   expect(button('Right')?.props.disabled).toBe(true);
+  expect(app.root.findAllByType(IrisCamera)).toHaveLength(1);
+  stableDistance(54);
+  expect(button('Right')?.props.disabled).toBe(true);
   stableDistance(49);
+  expect(app.root.findAllByType(IrisCamera)).toHaveLength(0);
   for (let symbol = 0; symbol < 7; symbol++) {
     press('Right');
   }
 
   press('Start eye');
-  stableDistance(60);
+  stableDistance(67);
+  expect(button('Right')?.props.disabled).toBe(true);
+  stableDistance(66);
+  expect(app.root.findAllByType(IrisCamera)).toHaveLength(0);
   for (let symbol = 0; symbol < 7; symbol++) {
     press('Right');
   }
 
   await act(async () => button('Share observations')?.props.onPress());
   expect(share.mock.calls[0]?.[0].message).toContain(
-    'Right eye: Experimental far-point power: -2.25 to -1.50 D',
+    'Right eye: Experimental far-point power: -2.25 to -1.75 D (distance bracket: 49–54 cm)',
   );
   expect(share.mock.calls[0]?.[0].message).toContain('Left eye: Inconclusive');
   expect(app.root.findAllByType(TextInput)).toHaveLength(0);
 });
 
-it('finishes distance announcements and waits for replies to the current question', async () => {
+it('finishes positioning speech and accepts answers after the camera stops', async () => {
   jest.useFakeTimers();
   jest
     .spyOn(PermissionsAndroid, 'request')
@@ -318,14 +328,14 @@ it('finishes distance announcements and waits for replies to the current questio
   expect(speak).toHaveBeenLastCalledWith(
     expect.stringContaining('70 centimeters away. Move the phone closer'),
   );
-  distance(60);
+  distance(66);
+  expect(app.root.findAllByType(IrisCamera)).toHaveLength(0);
   await elapse(600);
   expect(speak).toHaveBeenCalledTimes(positioningCalls + 1);
   expect(cancel).not.toHaveBeenCalled();
 
   await finishSpeaking();
   expect(listen).toHaveBeenCalledTimes(1);
-  distance(60);
   await elapse(500);
   expect(speak).toHaveBeenLastCalledWith(
     expect.stringContaining('Say right, down, left, up, or cannot tell'),
@@ -333,21 +343,14 @@ it('finishes distance announcements and waits for replies to the current questio
   await finishSpeaking();
   await elapse(400);
   expect(listen).toHaveBeenCalledTimes(2);
-  distance(70);
-  distance(60);
-  await reply('right');
 
-  await elapse(500);
-  expect(speak).toHaveBeenLastCalledWith(
-    expect.stringContaining('Say right, down, left, up, or cannot tell'),
-  );
-  expect(cancel).not.toHaveBeenCalled();
-  await finishSpeaking();
-  await elapse(400);
-  distance(60);
+  const questionCount = speak.mock.calls.length;
+  await elapse(2_000);
+  expect(speak).toHaveBeenCalledTimes(questionCount);
+  expect(button('Right')?.props.disabled).toBe(false);
   await reply("I can't tell.");
   await elapse(500);
-  expect(speak).toHaveBeenLastCalledWith(
-    'Hold still. Which way does the E open?',
-  );
+  expect(speak).toHaveBeenCalledTimes(questionCount + 1);
+  expect(speak).toHaveBeenLastCalledWith('Which way does the E open?');
+  expect(app.root.findAllByType(IrisCamera)).toHaveLength(0);
 });

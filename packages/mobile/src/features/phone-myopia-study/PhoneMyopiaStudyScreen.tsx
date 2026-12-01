@@ -40,6 +40,7 @@ import {
 
 type Eye = 'right' | 'left';
 type Stage = 'intro' | 'ready' | 'reading' | 'summary';
+type PositionMeasurement = {distanceCm: number; targetPixels: number};
 
 const spokenResult = (result?: StudyResult): string => {
   if (result?.kind !== 'measured') {
@@ -51,6 +52,7 @@ const spokenResult = (result?: StudyResult): string => {
   )} diopters`;
 };
 
+const minimumTargetPixels = 10;
 const directionsPrompt = 'Say right, down, left, up, or cannot tell.';
 const skipPrompt = 'Say skip eye to skip this eye.';
 
@@ -92,6 +94,7 @@ export const PhoneMyopiaStudyScreen = () => {
   const [voiceNotice, setVoiceNotice] = useState<string>();
   const [active, setActive] = useState(AppState.currentState !== 'background');
   const [reading, setReading] = useState<CameraReading>();
+  const [measurement, setMeasurement] = useState<PositionMeasurement>();
   const recentDistances = useRef<number[]>([]);
   const lastFrame = useRef(0);
 
@@ -110,7 +113,7 @@ export const PhoneMyopiaStudyScreen = () => {
   }, []);
 
   useEffect(() => {
-    if (stage !== 'reading') {
+    if (stage !== 'reading' || measurement) {
       return;
     }
 
@@ -120,7 +123,7 @@ export const PhoneMyopiaStudyScreen = () => {
       }
     }, 300);
     return () => clearInterval(timer);
-  }, [stage]);
+  }, [stage, measurement]);
 
   const openCamera = async (withVoice = false) => {
     try {
@@ -158,7 +161,17 @@ export const PhoneMyopiaStudyScreen = () => {
     setStage('ready');
   };
 
+  const goalCm = distancesCm[trial.position]!;
+  const marginCm = goalCm / 10;
+  const nearestStartCm = goalCm - marginCm;
+  const previousDistanceCm = trial.lastFailedCm ?? Infinity;
+  const farthestStartCm = Math.min(goalCm + marginCm, previousDistanceCm);
+
   const handleReading = ({nativeEvent}: {nativeEvent: CameraReading}) => {
+    if (measurement || !active) {
+      return;
+    }
+
     lastFrame.current =
       nativeEvent.status === 'cameraUnavailable' ||
       nativeEvent.status === 'cameraUncalibrated'
@@ -183,12 +196,24 @@ export const PhoneMyopiaStudyScreen = () => {
       samples.length === 3 &&
       Math.max(...samples) - Math.min(...samples) <= mean * 0.06;
     setReading({...nativeEvent, distanceCm: stable ? mean : undefined});
+    const targetPixels = targetHeightMm(mean) * nativeEvent.pixelsPerMm;
+    if (
+      stable &&
+      mean >= nearestStartCm &&
+      mean <= farthestStartCm &&
+      mean < previousDistanceCm &&
+      Number.isFinite(targetPixels) &&
+      targetPixels >= minimumTargetPixels
+    ) {
+      setMeasurement(locked => locked ?? {distanceCm: mean, targetPixels});
+    }
   };
 
   const finishEye = (result?: StudyResult) => {
     if (result) {
       setResults(previous => ({...previous, [eye]: result}));
     }
+    setMeasurement(undefined);
     resetTracking();
     if (eye === 'right') {
       setEye('left');
@@ -203,38 +228,41 @@ export const PhoneMyopiaStudyScreen = () => {
     setStage('reading');
   };
 
-  const goalCm = distancesCm[trial.position]!;
   const distanceCm = reading?.distanceCm;
-  const inPosition =
-    distanceCm !== undefined && Math.abs(distanceCm - goalCm) <= goalCm * 0.07;
-  const targetPixels =
-    targetHeightMm(inPosition ? distanceCm : goalCm) *
-    (reading?.pixelsPerMm ?? 0);
+  const pixelsPerMm = reading?.pixelsPerMm ?? 0;
+  const possiblePixels = targetHeightMm(farthestStartCm) * pixelsPerMm;
   const tooSmall =
+    !measurement &&
     reading !== undefined &&
-    (!Number.isFinite(targetPixels) || targetPixels < 10);
+    (!Number.isFinite(possiblePixels) || possiblePixels < minimumTargetPixels);
   const cameraError =
-    reading?.status === 'cameraUnavailable' ||
-    reading?.status === 'cameraUncalibrated';
-  const showTarget = active && inPosition && !tooSmall && !cameraError;
-  const instruction = !distanceCm
+    !measurement &&
+    (reading?.status === 'cameraUnavailable' ||
+      reading?.status === 'cameraUncalibrated');
+  const moveFarther =
+    distanceCm !== undefined &&
+    (distanceCm < nearestStartCm ||
+      (distanceCm < farthestStartCm &&
+        targetHeightMm(distanceCm) * pixelsPerMm < minimumTargetPixels));
+  const visibleTarget = active ? measurement : undefined;
+  const instruction = visibleTarget
+    ? 'Keep the phone at about the same distance. Which way does the E open?'
+    : distanceCm === undefined
     ? 'Face the camera and hold the phone still.'
-    : !inPosition
-    ? distanceCm < goalCm
-      ? 'Move the phone farther away.'
-      : 'Move the phone closer.'
-    : 'Hold still. Which way does the E open?';
+    : moveFarther
+    ? 'Move the phone farther away.'
+    : 'Move the phone closer.';
 
   const recordAnswer = (answer: Direction | 'Cannot tell') => {
-    if (
-      !showTarget ||
-      distanceCm === undefined ||
-      Date.now() - lastFrame.current > 1000
-    ) {
+    if (!visibleTarget) {
       return false;
     }
-    const next = recordResponse(trial, answer, distanceCm);
+    const next = recordResponse(trial, answer, visibleTarget.distanceCm);
     if ('trial' in next) {
+      if (next.trial.position !== trial.position) {
+        setMeasurement(undefined);
+        resetTracking();
+      }
       setTrial(next.trial);
     } else {
       finishEye(next.result);
@@ -277,23 +305,18 @@ export const PhoneMyopiaStudyScreen = () => {
           listening ? 'Say continue.' : 'Tap Continue.'
         }`,
       };
-    } else if (showTarget) {
+    } else if (measurement) {
       prompt = {
         key: `symbol:${eye}:${trial.position}:${trial.symbols.length}`,
         text: listening
-          ? `Hold still. Which way does the E open?${
-              trial.symbols.length === 7 ? ` ${directionsPrompt}` : ''
-            }`
-          : 'Hold still. Which way does the E open? Tap your answer.',
+          ? trial.symbols.length === 7
+            ? `Distance set. Keep the phone about where it is. Which way does the E open? ${directionsPrompt}`
+            : 'Which way does the E open?'
+          : 'Which way does the E open? Tap your answer.',
         repeatText: `Which way does the E open? ${directionsPrompt} ${skipPrompt}`,
       };
     } else {
-      const movement =
-        distanceCm === undefined
-          ? 'align'
-          : distanceCm < goalCm
-          ? 'farther'
-          : 'closer';
+      const movement = moveFarther ? 'farther' : 'closer';
       const adjustment =
         distanceCm === undefined
           ? 'Face the camera and hold the phone at eye height.'
@@ -487,7 +510,13 @@ export const PhoneMyopiaStudyScreen = () => {
 
   return (
     <View style={styles.study}>
-      {active && <IrisCamera eye={eye} onIrisReading={handleReading} />}
+      {active && !measurement && (
+        <IrisCamera
+          key={`${eye}:${trial.position}`}
+          eye={eye}
+          onIrisReading={handleReading}
+        />
+      )}
       <Screen
         key={`${eye}-reading`}
         route="phoneMyopiaStudy"
@@ -515,16 +544,18 @@ export const PhoneMyopiaStudyScreen = () => {
           <>
             <Text style={styles.note}>{instruction}</Text>
             <Text style={styles.note}>
-              Target distance {goalCm} cm
-              {distanceCm
+              {measurement
+                ? `Starting distance ${Math.round(measurement.distanceCm)} cm`
+                : `Target distance ${goalCm} cm (±10%)`}
+              {!measurement && distanceCm !== undefined
                 ? ` · Camera estimate ${Math.round(distanceCm)} cm`
                 : ''}
             </Text>
             <View style={styles.target}>
-              {showTarget ? (
+              {visibleTarget ? (
                 <TumblingE
                   direction={trial.symbols[0]!}
-                  size={targetPixels / PixelRatio.get()}
+                  size={visibleTarget.targetPixels / PixelRatio.get()}
                 />
               ) : null}
             </View>
@@ -535,7 +566,7 @@ export const PhoneMyopiaStudyScreen = () => {
                   label={answer}
                   style={styles.answer}
                   variant="secondary"
-                  disabled={!showTarget}
+                  disabled={!visibleTarget}
                   onPress={() => recordAnswer(answer)}
                 />
               ))}
