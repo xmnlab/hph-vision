@@ -19,6 +19,7 @@ class MainApplication : Application(), ReactApplication {
             PackageList(this).packages.apply {
               add(TemplatePrintPackage())
               add(StudyVoicePackage())
+              add(BuildInfoPackage())
               if (IrisCameraPackage.isSupported) {
                 add(IrisCameraPackage())
               }

@@ -24,11 +24,29 @@ jobs:
     name: Build and verify APK
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+      apk_name: ${{ steps.version.outputs.apk }}
+      artifact_name: ${{ steps.version.outputs.artifact }}
 
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      - name: Set Android calendar version
+        id: version
+        run: |
+          commit_time=$(git show -s --format=%ct HEAD)
+          version=$(date -u -d "@$commit_time" +%Y%m%d%H%M)
+          revision=${GITHUB_SHA:0:12}
+          apk_stem="hph-vision-android-$version-$revision"
+          {
+            printf 'name=%s\n' "$version"
+            printf 'revision=%s\n' "$revision"
+            printf 'apk=%s.apk\n' "$apk_stem"
+            printf 'artifact=%s-attempt-%s\n' "$apk_stem" "$GITHUB_RUN_ATTEMPT"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v6
         with:
@@ -55,9 +73,27 @@ jobs:
 
       - name: Assemble APK with bundled JavaScript
         working-directory: packages/mobile/android
-        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+        env:
+          HPH_ANDROID_VERSION: ${{ steps.version.outputs.name }}
+          HPH_ANDROID_VERSION_CODE: ${{ github.run_number }}
+          HPH_ANDROID_BUILD_COMMIT: ${{ steps.version.outputs.revision }}
+        run: |
+          set -o pipefail
+          gradle_log=$(mktemp)
+          if ./gradlew :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee "$gradle_log"; then
+            exit 0
+          fi
+          if ! grep -Fq 'Received status code 429 from server' "$gradle_log"; then
+            exit 1
+          fi
+          echo 'A dependency server rate-limited Gradle. Retrying once in 30 seconds.'
+          sleep 30
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Verify test APK
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+          APK_NAME: ${{ steps.version.outputs.apk }}
         run: |
           apk=packages/mobile/android/app/build/outputs/apk/release/app-release.apk
           test -s "$apk"
@@ -65,25 +101,33 @@ jobs:
           unzip -l "$apk" assets/index.android.bundle
           unzip -l "$apk" assets/face_landmarker.task
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
-          install -D -m 644 "$apk" artifacts/hph-vision-android.apk
+          badging=$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk")
+          package_line=${badging%%$'\n'*}
+          printf '%s\n' "$package_line"
+          [[ "$package_line" == *"versionCode='$GITHUB_RUN_NUMBER'"* ]]
+          [[ "$package_line" == *"versionName='$VERSION'"* ]]
+          install -D -m 644 "$apk" "artifacts/$APK_NAME"
 
       - name: Upload signed test APK
         id: apk
         uses: actions/upload-artifact@v6
         with:
-          name: hph-vision-android
-          path: artifacts/hph-vision-android.apk
+          name: ${{ steps.version.outputs.artifact }}
+          path: artifacts/${{ steps.version.outputs.apk }}
           if-no-files-found: error
 
       - name: Add APK download to the build summary
         env:
           APK_URL: ${{ steps.apk.outputs.artifact-url }}
+          VERSION: ${{ steps.version.outputs.name }}
+          REVISION: ${{ steps.version.outputs.revision }}
+          APK_NAME: ${{ steps.version.outputs.apk }}
         run: |
           test -n "$APK_URL"
           {
-            printf '### Android test build\n\n'
-            printf '[Download hph-vision-android.zip](%s)\n\n' "$APK_URL"
-            printf 'Sign in to GitHub to download the ZIP. Extract and install `hph-vision-android.apk`.\n'
+            printf '### Android test build %s (%s)\n\n' "$VERSION" "$REVISION"
+            printf '[Download signed APK ZIP](%s)\n\n' "$APK_URL"
+            printf 'Sign in to GitHub to download the ZIP. Extract and install `%s`.\n' "$APK_NAME"
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
@@ -101,20 +145,23 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hph-vision-android
+          name: ${{ needs.build.outputs.artifact_name }}
           path: artifacts
 
       - name: Publish signed APK
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          APK_NAME: ${{ needs.build.outputs.apk_name }}
         run: |
           tag="android-$GITHUB_SHA"
-          apk=artifacts/hph-vision-android.apk
+          revision=${GITHUB_SHA:0:12}
+          apk="artifacts/$APK_NAME"
           test -s "$apk"
 
           if release=$(gh release view "$tag" --json assets,isDraft 2>/dev/null); then
-            if ! jq -e 'any(.assets[]; .name == "hph-vision-android.apk")' <<<"$release" >/dev/null; then
+            if ! jq -e --arg apk "$APK_NAME" 'any(.assets[]; .name == $apk)' <<<"$release" >/dev/null; then
               gh release upload "$tag" "$apk"
             fi
             if jq -e '.isDraft' <<<"$release" >/dev/null; then
@@ -124,6 +171,6 @@ jobs:
             gh release create "$tag" "$apk" \
               --target "$GITHUB_SHA" \
               --prerelease --latest=false \
-              --title "Android test build — $GITHUB_SHA" \
-              --notes "Install hph-vision-android.apk to test HPH Vision on an Android device. This build uses the test signing key."
+              --title "Android test build $VERSION ($revision)" \
+              --notes "The home screen shows Version $VERSION ($revision). Install $APK_NAME to test HPH Vision on an Android device. This build uses the test signing key."
           fi

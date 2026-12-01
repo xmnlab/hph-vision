@@ -90,7 +90,12 @@ def prepareIrisModel = tasks.register("prepareIrisModel") {
     }
 }
 
+def appVersion = providers.environmentVariable("HPH_ANDROID_VERSION").getOrElse("dev")
+def appVersionCode = providers.environmentVariable("HPH_ANDROID_VERSION_CODE").getOrElse("1").toInteger()
+def appBuildCommit = providers.environmentVariable("HPH_ANDROID_BUILD_COMMIT").getOrElse("")
+
 android {
+    buildFeatures.buildConfig = true
     sourceSets.main.assets.srcDir(irisModelAssets)
     androidResources {
         noCompress += "task"
@@ -104,8 +109,9 @@ android {
         applicationId "com.hiperhealth.hphvision"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersion
+        buildConfigField "String", "BUILD_COMMIT", '"' + appBuildCommit + '"'
     }
     signingConfigs {
         debug {

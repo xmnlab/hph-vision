@@ -4,6 +4,7 @@ import {
   NativeModules,
   PermissionsAndroid,
   Share,
+  Text,
   TextInput,
 } from 'react-native';
 import {afterEach, describe, expect, it, jest} from '@jest/globals';
@@ -66,8 +67,27 @@ const enterLens = (label: string, text: string) => {
 afterEach(() => {
   act(() => app?.unmount());
   delete NativeModules.StudyVoice;
+  delete NativeModules.HphBuildInfo;
   jest.useRealTimers();
   jest.restoreAllMocks();
+});
+
+it('shows the installed Android build once on the home screen', () => {
+  NativeModules.HphBuildInfo = {
+    version: '202612011425',
+    commit: '08a87b6efda1',
+  };
+  const buildLabels = () =>
+    app.root
+      .findAllByType(Text)
+      .filter(
+        node => node.props.children === 'Version 202612011425 (08a87b6efda1)',
+      );
+
+  mount();
+  expect(buildLabels()).toHaveLength(1);
+  press('Device setup');
+  expect(buildLabels()).toHaveLength(0);
 });
 
 const answerLevel = (correctCount: number) => {

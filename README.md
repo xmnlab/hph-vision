@@ -73,14 +73,20 @@ pnpm check
 
 # Mobile Development
 
-For handset testing, download `hph-vision-android.apk` from an Android test
-prerelease in [GitHub Releases](https://github.com/opencarestack/hph-vision/releases).
-CI publishes an APK for each successful build on `main`. The APK includes the
-JavaScript bundle and uses the project's test signing key.
+For Android handset testing, open [GitHub Releases](https://github.com/opencarestack/hph-vision/releases)
+and download the APK from an **Android test build** prerelease. CI publishes
+an APK for each successful build on `main`. The APK includes the JavaScript
+bundle and uses the project's test signing key.
+
+The home screen footer shows the installed build's version and short commit
+ID. The calendar version uses the commit's UTC date and time as
+`YYYYMMDDHHmm`, for example `202612011425`. The APK filename and prerelease
+title show the same version and commit ID, which distinguishes builds from
+the same minute. Android uses the CI run number to order APK updates.
 
 To test a pull request, open **Checks → Android test APK → Build and verify
-APK**. The GitHub Actions summary links to the signed APK ZIP for that run.
-Sign in to download it, then extract and install `hph-vision-android.apk`.
+APK**. The Actions summary identifies the build and links to its signed APK
+ZIP. Sign in to download it, then extract and install the APK.
 
 **Start phone-only study** opens the experimental Android far-point workflow.
 The front camera measures eye-to-phone distance while the patient identifies
