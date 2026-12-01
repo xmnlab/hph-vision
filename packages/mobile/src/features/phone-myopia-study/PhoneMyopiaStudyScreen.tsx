@@ -300,9 +300,11 @@ export const PhoneMyopiaStudyScreen = () => {
           : `You are about ${
               Math.round(distanceCm / 5) * 5
             } centimeters away. Move the phone ${movement}.`;
+      const positionText = `${adjustment} Aim for ${goalCm} centimeters from your open eye.`;
       prompt = {
-        key: `position:${eye}:${trial.position}:${movement}`,
-        text: `${adjustment} Aim for ${goalCm} centimeters from your open eye.`,
+        key: `position:${eye}:${trial.position}`,
+        text: positionText,
+        repeatText: listening ? `${positionText} ${skipPrompt}` : positionText,
         positioning: true,
       };
     }

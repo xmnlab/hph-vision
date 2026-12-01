@@ -88,9 +88,10 @@ rotating targets. See the [study design and validation plan](docs/plans/phone-my
 for the measurement limits and the positive-power research path.
 
 For solo use, complete the safety questions and choose **Enable camera and
-voice** before removing your glasses. The study speaks the target distance
-and movement directions, and asks for each answer once the phone is steady.
-After the prompt, say **start**, **right**, **down**, **left**, **up**,
+voice** before removing your glasses. The first target is at 60 cm. The
+study finishes each distance announcement before using a newer camera
+reading. Once the phone is steady, it asks for each answer and opens the
+microphone after a short pause. Say **start**, **right**, **down**, **left**, **up**,
 **cannot tell**, or **skip eye** as appropriate. At the end it reads the
 results and waits for **done**. Voice input uses the installed on-device
 English (US) recognizer on Android 12 or later. A local English

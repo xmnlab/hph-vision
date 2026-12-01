@@ -1,4 +1,4 @@
-export const distancesCm = [90, 73, 60, 49, 40, 33, 27] as const;
+export const distancesCm = [60, 49, 40, 33, 27] as const;
 export const directions = ['Right', 'Down', 'Left', 'Up'] as const;
 export type Direction = (typeof directions)[number];
 

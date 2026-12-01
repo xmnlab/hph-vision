@@ -185,40 +185,45 @@ it('derives a far-point bracket from camera readings without lens inputs', async
   };
 
   expect(button('Right')?.props.disabled).toBe(true);
-  stableDistance(90);
+  stableDistance(60);
   for (let symbol = 0; symbol < 7; symbol++) {
     press('Cannot tell');
   }
   expect(button('Right')?.props.disabled).toBe(true);
-  stableDistance(73);
+  stableDistance(49);
   for (let symbol = 0; symbol < 7; symbol++) {
     press('Right');
   }
 
   press('Start eye');
-  stableDistance(90);
+  stableDistance(60);
   for (let symbol = 0; symbol < 7; symbol++) {
     press('Right');
   }
 
   await act(async () => button('Share observations')?.props.onPress());
   expect(share.mock.calls[0]?.[0].message).toContain(
-    'Right eye: Experimental far-point power: -1.50 to -1.00 D',
+    'Right eye: Experimental far-point power: -2.25 to -1.50 D',
   );
   expect(share.mock.calls[0]?.[0].message).toContain('Left eye: Inconclusive');
   expect(app.root.findAllByType(TextInput)).toHaveLength(0);
 });
 
-it('paces spoken distance guidance and accepts voice answers only for the active target', async () => {
+it('finishes distance announcements and waits for replies to the current question', async () => {
   jest.useFakeTimers();
   jest
     .spyOn(PermissionsAndroid, 'request')
     .mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED);
 
+  let resolveSpeech: (result: {status: string}) => void;
   let resolveReply: (result: {status: string; answer: string}) => void;
-  const prompt = jest.fn<
-    (text: string, listen: boolean) => Promise<{status: string; answer: string}>
-  >(
+  const speak = jest.fn<(text: string) => Promise<{status: string}>>(
+    () =>
+      new Promise(resolve => {
+        resolveSpeech = resolve;
+      }),
+  );
+  const listen = jest.fn<() => Promise<{status: string; answer: string}>>(
     () =>
       new Promise(resolve => {
         resolveReply = resolve;
@@ -227,12 +232,16 @@ it('paces spoken distance guidance and accepts voice answers only for the active
   const cancel = jest.fn();
   NativeModules.StudyVoice = {
     supportsInput: jest.fn<() => Promise<boolean>>().mockResolvedValue(true),
-    prompt,
+    speak,
+    listen,
     cancel,
   };
 
   const elapse = async (ms: number) => {
     await act(async () => jest.advanceTimersByTime(ms));
+  };
+  const finishSpeaking = async () => {
+    await act(async () => resolveSpeech({status: 'spoken'}));
   };
   const reply = async (answer: string) => {
     await act(async () => resolveReply({status: 'heard', answer}));
@@ -254,54 +263,71 @@ it('paces spoken distance guidance and accepts voice answers only for the active
   expect(PermissionsAndroid.request).toHaveBeenCalledWith(
     PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
   );
-  await elapse(450);
-  expect(prompt).toHaveBeenLastCalledWith(
-    expect.stringContaining('Say start'),
-    true,
-  );
+  await elapse(500);
+  expect(speak).toHaveBeenLastCalledWith(expect.stringContaining('Say start'));
+  expect(listen).not.toHaveBeenCalled();
+  await finishSpeaking();
+  await elapse(399);
+  expect(listen).not.toHaveBeenCalled();
+  await elapse(1);
+  expect(listen).toHaveBeenCalledTimes(1);
   await reply('Start.');
 
-  distance(72);
+  distance(44);
   await elapse(600);
-  expect(prompt).toHaveBeenLastCalledWith(
-    expect.stringContaining('Move the phone farther. Aim for 90 centimeters'),
-    true,
+  expect(speak).toHaveBeenLastCalledWith(
+    expect.stringContaining(
+      '45 centimeters away. Move the phone farther. Aim for 60 centimeters',
+    ),
   );
-  const positioningCalls = prompt.mock.calls.length;
-  distance(74);
-  distance(76);
+  const positioningCalls = speak.mock.calls.length;
+  distance(72);
+  await elapse(700);
+  expect(speak).toHaveBeenCalledTimes(positioningCalls);
+  expect(cancel).not.toHaveBeenCalled();
+  expect(listen).toHaveBeenCalledTimes(1);
+
+  await finishSpeaking();
+  for (let i = 0; i < 5; i++) {
+    distance(70);
+    await elapse(1_000);
+  }
+  expect(speak).toHaveBeenCalledTimes(positioningCalls);
+  distance(70);
   await elapse(300);
-  expect(prompt).toHaveBeenCalledTimes(positioningCalls);
-  expect(button('Right')?.props.disabled).toBe(true);
+  expect(speak).toHaveBeenLastCalledWith(
+    expect.stringContaining('70 centimeters away. Move the phone closer'),
+  );
+  distance(60);
+  await elapse(600);
+  expect(speak).toHaveBeenCalledTimes(positioningCalls + 1);
+  expect(cancel).not.toHaveBeenCalled();
 
-  distance(90);
-  await reply('right');
-  expect(cancel).toHaveBeenCalled();
-  await elapse(450);
-  expect(prompt).toHaveBeenLastCalledWith(
+  await finishSpeaking();
+  expect(listen).toHaveBeenCalledTimes(1);
+  distance(60);
+  await elapse(500);
+  expect(speak).toHaveBeenLastCalledWith(
     expect.stringContaining('Say right, down, left, up, or cannot tell'),
-    true,
   );
-  await reply("I can't tell.");
-  distance(90);
-  await elapse(450);
-  expect(prompt).toHaveBeenLastCalledWith(
-    'Hold still. Which way does the E open?',
-    true,
-  );
-  await reply('skip eye');
+  await finishSpeaking();
+  await elapse(400);
+  expect(listen).toHaveBeenCalledTimes(2);
+  distance(70);
+  distance(60);
+  await reply('right');
 
-  await elapse(450);
-  expect(prompt).toHaveBeenLastCalledWith(
-    expect.stringMatching(/^left eye/),
-    true,
+  await elapse(500);
+  expect(speak).toHaveBeenLastCalledWith(
+    expect.stringContaining('Say right, down, left, up, or cannot tell'),
   );
-  await reply('skip eye');
-  await elapse(450);
-  expect(prompt).toHaveBeenLastCalledWith(
-    expect.stringContaining('Say done'),
-    true,
+  expect(cancel).not.toHaveBeenCalled();
+  await finishSpeaking();
+  await elapse(400);
+  distance(60);
+  await reply("I can't tell.");
+  await elapse(500);
+  expect(speak).toHaveBeenLastCalledWith(
+    'Hold still. Which way does the E open?',
   );
-  await reply('done');
-  expect(button('Start phone-only study')).toBeDefined();
 });

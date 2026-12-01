@@ -32,7 +32,7 @@ class StudyVoicePackage : ReactPackage {
 
 private class StudyVoiceModule(private val context: ReactApplicationContext) :
     ReactContextBaseJavaModule(context), LifecycleEventListener {
-  private data class Turn(val id: String, val text: String, val listen: Boolean, val promise: Promise)
+  private data class Turn(val id: String, val text: String?, val promise: Promise)
 
   private val main = Handler(Looper.getMainLooper())
   private var nextId = 0
@@ -55,20 +55,33 @@ private class StudyVoiceModule(private val context: ReactApplicationContext) :
   }
 
   @ReactMethod
-  fun prompt(text: String, listen: Boolean, promise: Promise) {
+  fun speak(text: String, promise: Promise) {
+    startTurn(text, promise)
+  }
+
+  @ReactMethod
+  fun listen(promise: Promise) {
+    startTurn(null, promise)
+  }
+
+  private fun startTurn(text: String?, promise: Promise) {
     main.post {
       finish("cancelled")
       if (invalidated) {
         promise.resolve(response("cancelled"))
         return@post
       }
-      val requested = Turn((++nextId).toString(), text, listen, promise)
+      val requested = Turn((++nextId).toString(), text, promise)
       turn = requested
-      setTimeout(requested, 30_000, "outputUnavailable")
-      if (voiceReady) {
-        speak(requested)
-      } else if (tts == null) {
-        initializeVoice()
+      if (text == null) {
+        startListening(requested)
+      } else {
+        setTimeout(requested, 30_000, "outputUnavailable")
+        if (voiceReady) {
+          play(requested)
+        } else if (tts == null) {
+          initializeVoice()
+        }
       }
     }
   }
@@ -141,23 +154,18 @@ private class StudyVoiceModule(private val context: ReactApplicationContext) :
 
           override fun onDone(utteranceId: String) {
             main.post {
-              val current = turn?.takeIf { it.id == utteranceId } ?: return@post
-              if (current.listen) {
-                // Leave a short gap before opening the microphone.
-                main.postDelayed({ if (turn === current) startListening(current) }, 250)
-              } else {
-                finish("spoken")
-              }
+              if (turn?.id == utteranceId) finish("spoken")
             }
           }
         })
-        turn?.let(::speak)
+        turn?.takeIf { it.text != null }?.let(::play)
       }
     }
   }
 
-  private fun speak(current: Turn) {
-    if (tts?.speak(current.text, TextToSpeech.QUEUE_FLUSH, null, current.id) != TextToSpeech.SUCCESS) {
+  private fun play(current: Turn) {
+    val text = current.text ?: return
+    if (tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, current.id) != TextToSpeech.SUCCESS) {
       finish("outputUnavailable")
     }
   }
@@ -172,7 +180,10 @@ private class StudyVoiceModule(private val context: ReactApplicationContext) :
       val speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
       recognizer = speech
       speech.setRecognitionListener(object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) = Unit
+        override fun onReadyForSpeech(params: Bundle?) {
+          if (turn === current) setTimeout(current, 12_000, "retry")
+        }
+
         override fun onBeginningOfSpeech() = Unit
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -196,7 +207,7 @@ private class StudyVoiceModule(private val context: ReactApplicationContext) :
           finish(if (answer == null) "retry" else "heard", answer)
         }
       })
-      setTimeout(current, 15_000, "retry")
+      setTimeout(current, 8_000, "retry")
       speech.startListening(
           Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
               .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -225,7 +236,9 @@ private class StudyVoiceModule(private val context: ReactApplicationContext) :
     timeout = null
     recognizer?.destroy()
     recognizer = null
-    if (status == "cancelled" || status == "outputUnavailable") tts?.stop()
+    if (current.text != null && (status == "cancelled" || status == "outputUnavailable")) {
+      tts?.stop()
+    }
     current.promise.resolve(response(status, answer))
   }
 }

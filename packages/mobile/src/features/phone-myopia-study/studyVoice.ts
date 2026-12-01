@@ -23,7 +23,8 @@ type VoiceReply = {
 
 type NativeStudyVoice = {
   supportsInput: () => Promise<boolean>;
-  prompt: (text: string, listen: boolean) => Promise<VoiceReply>;
+  speak: (text: string) => Promise<VoiceReply>;
+  listen: () => Promise<VoiceReply>;
   cancel: () => void;
 };
 
@@ -55,8 +56,8 @@ export const spokenDirection = (
   return directions.find(choice => choice.toLowerCase() === direction);
 };
 
-const samePositionInterval = 8_000;
-const movementInterval = 3_500;
+const positionInterval = 6_000;
+const replyPause = 400;
 
 export const useStudyVoice = ({
   active,
@@ -74,52 +75,78 @@ export const useStudyVoice = ({
   const latest = useRef({active, mode, prompt, onReply, onUnavailable});
   latest.current = {active, mode, prompt, onReply, onUnavailable};
 
-  const lastMovement = useRef<number>();
-  const key = prompt?.key;
+  const update = useRef<() => void>();
   useEffect(() => {
     const voice = getStudyVoice();
-    if (!active || mode === 'off' || key === undefined || !voice) {
-      lastMovement.current = undefined;
+    if (!active || mode === 'off' || !voice) {
       return;
     }
 
-    let cancelled = false;
+    let stopped = false;
+    let busy = false;
+    let revision = 0;
+    let lastPosition = -Infinity;
     let timer: ReturnType<typeof setTimeout>;
-    const current = () => {
-      const observed = latest.current;
-      return !cancelled &&
-        observed.active &&
-        observed.mode === mode &&
-        observed.prompt?.key === key
-        ? observed.prompt
+    const currentPrompt = () =>
+      !stopped && latest.current.active && latest.current.mode === mode
+        ? latest.current.prompt
         : undefined;
+
+    const schedule = (repeat = false) => {
+      clearTimeout(timer);
+      const instruction = currentPrompt();
+      if (!instruction || busy) {
+        return;
+      }
+      const delay = instruction.positioning
+        ? Math.max(600, positionInterval - (Date.now() - lastPosition))
+        : repeat
+        ? 2_000
+        : 500;
+      timer = setTimeout(() => run(repeat), delay);
     };
 
-    const run = async (repeat = false) => {
-      const instruction = current();
+    const run = async (repeat: boolean) => {
+      const instruction = currentPrompt();
       if (!instruction) {
         return;
       }
-      const listen = mode === 'conversation';
+      const startedAt = revision;
+      const isCurrent = () =>
+        revision === startedAt && currentPrompt()?.key === instruction.key;
       if (instruction.positioning) {
-        lastMovement.current = Date.now();
+        lastPosition = Date.now();
       }
 
+      busy = true;
       let reply: VoiceReply;
       try {
-        reply = await voice.prompt(
+        // Snapshot one sentence. Tracking updates can only affect the next turn.
+        reply = await voice.speak(
           repeat && instruction.repeatText
             ? instruction.repeatText
             : instruction.text,
-          listen,
         );
       } catch {
         reply = {status: 'outputUnavailable'};
       }
-      if (!current()) {
-        return;
+      const shouldListen =
+        mode === 'conversation' && (!instruction.positioning || repeat);
+      if (reply.status === 'spoken' && shouldListen && isCurrent()) {
+        await new Promise(resolve => setTimeout(resolve, replyPause));
+        if (isCurrent()) {
+          try {
+            reply = await voice.listen();
+          } catch {
+            reply = {status: 'inputUnavailable'};
+          }
+        }
       }
 
+      busy = false;
+      if (!currentPrompt()) {
+        return;
+      }
       if (
         reply.status === 'inputUnavailable' ||
         reply.status === 'outputUnavailable'
@@ -127,10 +154,16 @@ export const useStudyVoice = ({
         latest.current.onUnavailable(reply.status === 'inputUnavailable');
         return;
       }
-      if (reply.status === 'heard' && reply.answer) {
-        if (latest.current.onReply(normalizeSpeech(reply.answer))) {
-          return;
-        }
+      if (!isCurrent()) {
+        schedule();
+        return;
+      }
+      if (
+        reply.status === 'heard' &&
+        reply.answer &&
+        latest.current.onReply(normalizeSpeech(reply.answer))
+      ) {
+        return;
       }
 
       if (
@@ -138,26 +171,25 @@ export const useStudyVoice = ({
         reply.status === 'heard' ||
         instruction.positioning
       ) {
-        timer = setTimeout(
-          () => run(true),
-          instruction.positioning ? samePositionInterval : 1_500,
-        );
+        schedule(true);
       }
     };
 
-    const positioning = current()?.positioning;
-    const sinceMovement =
-      lastMovement.current === undefined
-        ? Infinity
-        : Date.now() - lastMovement.current;
-    timer = setTimeout(
-      run,
-      positioning ? Math.max(600, movementInterval - sinceMovement) : 450,
-    );
+    update.current = () => {
+      revision++;
+      schedule();
+    };
+    schedule();
     return () => {
-      cancelled = true;
+      stopped = true;
       clearTimeout(timer);
+      update.current = undefined;
       voice.cancel();
     };
-  }, [active, key, mode]);
+  }, [active, mode]);
+
+  const key = prompt?.key;
+  useEffect(() => {
+    update.current?.();
+  }, [key]);
 };
