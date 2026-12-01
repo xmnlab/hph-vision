@@ -7,6 +7,7 @@ import {ClinicianReviewScreen} from '../features/clinician-review/ClinicianRevie
 import {DeviceCalibrationScreen} from '../features/device-calibration/DeviceCalibrationScreen';
 import {DisclaimerScreen} from '../features/disclaimer/DisclaimerScreen';
 import {OnboardingScreen} from '../features/onboarding/OnboardingScreen';
+import {PhoneMyopiaStudyScreen} from '../features/phone-myopia-study/PhoneMyopiaStudyScreen';
 import {RefractionTestScreen} from '../features/refraction-test/RefractionTestScreen';
 import {ReportScreen} from '../features/reporting/ReportScreen';
 import {ResultsScreen} from '../features/results/ResultsScreen';
@@ -20,6 +21,8 @@ const screens: Record<AppRoute, React.ComponentType> = {
   disclaimer: DisclaimerScreen,
   onboarding: OnboardingScreen,
   triage: TriageScreen,
+  phoneStudyTriage: () => <TriageScreen phoneStudy />,
+  phoneMyopiaStudy: PhoneMyopiaStudyScreen,
   deviceCalibration: DeviceCalibrationScreen,
   templateGeneration: TemplateGenerationScreen,
   visorAssembly: VisorAssemblyScreen,

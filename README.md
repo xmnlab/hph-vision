@@ -78,6 +78,15 @@ prerelease in [GitHub Releases](https://github.com/opencarestack/hph-vision/rele
 CI publishes an APK for each successful build on `main`. The APK includes the
 JavaScript bundle and uses the project's test signing key.
 
+To test a pull request, open **Checks → Android test APK → Build and verify
+APK**. The GitHub Actions summary links to the signed APK ZIP for that run.
+Sign in to download it, then extract and install `hph-vision-android.apk`.
+
+**Start phone-only study** opens the experimental Android far-point workflow.
+The front camera measures eye-to-phone distance while the patient identifies
+rotating targets. See the [study design and validation plan](docs/plans/phone-myopia-study.md)
+for the measurement limits and the positive-power research path.
+
 In **Start exam**, complete the safety questions, measure 2 m from the eye to
 the display, and adjust the on-screen bar to 50 mm with a ruler. Choose the
 correction worn for the first chart. Ask the patient to read each letter aloud

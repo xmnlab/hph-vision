@@ -13,7 +13,7 @@ import {colors, radii, spacing, typography} from '../../theme';
 
 const questions = getTriageQuestions();
 
-export const TriageScreen = () => {
+export const TriageScreen = ({phoneStudy = false}: {phoneStudy?: boolean}) => {
   const {state, actions} = useHphVisionApp();
   const [answers, setAnswers] = useState<Record<string, boolean | undefined>>(
     () => {
@@ -47,12 +47,12 @@ export const TriageScreen = () => {
 
   const continueToExam = () => {
     actions.saveTriage(normalizedAnswers, result);
-    actions.navigate('trialLensExam');
+    actions.navigate(phoneStudy ? 'phoneMyopiaStudy' : 'trialLensExam');
   };
 
   return (
     <Screen
-      route="triage"
+      route={phoneStudy ? 'phoneStudyTriage' : 'triage'}
       subtitle="Confirm these answers with the patient before starting the vision check.">
       {questions.map(question => {
         const value = answers[question.id];

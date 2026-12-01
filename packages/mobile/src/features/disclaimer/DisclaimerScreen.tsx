@@ -13,12 +13,25 @@ export const DisclaimerScreen = () => {
   };
 
   return (
-    <Screen route="disclaimer" subtitle="Distance vision and trial lens checks">
+    <Screen
+      route="disclaimer"
+      subtitle="Phone-only myopia research and distance vision">
       <InfoCard
         title="For clinician review"
-        body="Read letters with each eye, then compare readings with a trial lens if available. The observations support clinician review."
+        body="Try the front-camera myopia study, or use the fixed-distance letter chart to check visual acuity."
       />
-      <PrimaryButton label="Start exam" onPress={startExam} />
+      <PrimaryButton
+        label="Start phone-only study"
+        onPress={() => {
+          actions.acceptConsent();
+          actions.navigate('phoneStudyTriage');
+        }}
+      />
+      <PrimaryButton
+        label="Start exam"
+        variant="secondary"
+        onPress={startExam}
+      />
       <PrimaryButton
         label="Device setup"
         variant="secondary"

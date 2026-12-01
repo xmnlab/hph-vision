@@ -63,14 +63,28 @@ jobs:
           test -s "$apk"
           unzip -tq "$apk"
           unzip -l "$apk" assets/index.android.bundle
+          unzip -l "$apk" assets/face_landmarker.task
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
           install -D -m 644 "$apk" artifacts/hph-vision-android.apk
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload signed test APK
+        id: apk
+        uses: actions/upload-artifact@v6
         with:
           name: hph-vision-android
           path: artifacts/hph-vision-android.apk
           if-no-files-found: error
+
+      - name: Add APK download to the build summary
+        env:
+          APK_URL: ${{ steps.apk.outputs.artifact-url }}
+        run: |
+          test -n "$APK_URL"
+          {
+            printf '### Android test build\n\n'
+            printf '[Download hph-vision-android.zip](%s)\n\n' "$APK_URL"
+            printf 'Sign in to GitHub to download the ZIP. Extract and install `hph-vision-android.apk`.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Publish Android prerelease

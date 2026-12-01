@@ -2,6 +2,8 @@ export type AppRoute =
   | 'disclaimer'
   | 'onboarding'
   | 'triage'
+  | 'phoneStudyTriage'
+  | 'phoneMyopiaStudy'
   | 'deviceCalibration'
   | 'templateGeneration'
   | 'visorAssembly'
@@ -23,6 +25,12 @@ export const ROUTES: RouteDescriptor[] = [
   {id: 'disclaimer', title: 'HPH Vision', stepLabel: 'Consent'},
   {id: 'onboarding', title: 'Onboarding', stepLabel: 'Basics'},
   {id: 'triage', title: 'Safety triage', stepLabel: 'Safety'},
+  {id: 'phoneStudyTriage', title: 'Safety triage', stepLabel: 'Safety'},
+  {
+    id: 'phoneMyopiaStudy',
+    title: 'Phone-only myopia study',
+    stepLabel: 'Study',
+  },
   {id: 'deviceCalibration', title: 'Measure phone', stepLabel: 'Device'},
   {id: 'templateGeneration', title: 'Template preview', stepLabel: 'Template'},
   {id: 'visorAssembly', title: 'Visor assembly', stepLabel: 'Assembly'},

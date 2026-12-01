@@ -1,11 +1,17 @@
 import 'react-native';
 import React from 'react';
-import {Share, TextInput} from 'react-native';
+import {PermissionsAndroid, Share, TextInput} from 'react-native';
 import {afterEach, describe, expect, it, jest} from '@jest/globals';
 import {getTriageQuestions} from '@hiperhealth/hphvision-lib';
 import renderer, {act, type ReactTestRenderer} from 'react-test-renderer';
 import App from '../App';
 import {PrimaryButton} from '../src/components/forms/PrimaryButton';
+import {IrisCamera} from '../src/features/phone-myopia-study/IrisCamera';
+
+jest.mock('../src/features/phone-myopia-study/IrisCamera', () => ({
+  IrisCamera: () => null,
+  isIrisCameraAvailable: true,
+}));
 
 let app: ReactTestRenderer;
 
@@ -27,8 +33,8 @@ const press = (label: string) => {
   act(() => node?.props.onPress());
 };
 
-const passTriage = () => {
-  press('Start exam');
+const answerSafety = (entry: string) => {
+  press(entry);
   expect(button('Continue to exam setup')?.props.disabled).toBe(true);
   for (const question of getTriageQuestions()) {
     const no = app.root.findAllByProps({
@@ -37,6 +43,10 @@ const passTriage = () => {
     act(() => no?.props.onPress());
   }
   press('Continue to exam setup');
+};
+
+const passTriage = () => {
+  answerSafety('Start exam');
   press('Confirm distance and scale');
 };
 
@@ -141,4 +151,53 @@ describe('distance letter testing', () => {
     press('End exam');
     expect(button('Start exam')).toBeDefined();
   });
+});
+
+it('derives a far-point bracket from camera readings without lens inputs', async () => {
+  jest.spyOn(Math, 'random').mockReturnValue(0);
+  jest
+    .spyOn(PermissionsAndroid, 'request')
+    .mockResolvedValue(PermissionsAndroid.RESULTS.GRANTED);
+  const share = jest
+    .spyOn(Share, 'share')
+    .mockResolvedValue({action: Share.sharedAction});
+  mount();
+  answerSafety('Start phone-only study');
+  await act(async () => button('Enable front camera')?.props.onPress());
+  press('Start eye');
+
+  const stableDistance = (distanceCm: number) => {
+    const camera = app.root.findByType(IrisCamera);
+    for (let frame = 0; frame < 3; frame++) {
+      act(() =>
+        camera.props.onIrisReading({
+          nativeEvent: {status: 'tracking', distanceCm, pixelsPerMm: 18},
+        }),
+      );
+    }
+  };
+
+  expect(button('Right')?.props.disabled).toBe(true);
+  stableDistance(90);
+  for (let symbol = 0; symbol < 7; symbol++) {
+    press('Cannot tell');
+  }
+  expect(button('Right')?.props.disabled).toBe(true);
+  stableDistance(73);
+  for (let symbol = 0; symbol < 7; symbol++) {
+    press('Right');
+  }
+
+  press('Start eye');
+  stableDistance(90);
+  for (let symbol = 0; symbol < 7; symbol++) {
+    press('Right');
+  }
+
+  await act(async () => button('Share observations')?.props.onPress());
+  expect(share.mock.calls[0]?.[0].message).toContain(
+    'Right eye: Experimental far-point power: -1.50 to -1.00 D',
+  );
+  expect(share.mock.calls[0]?.[0].message).toContain('Left eye: Inconclusive');
+  expect(app.root.findAllByType(TextInput)).toHaveLength(0);
 });
